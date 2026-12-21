@@ -127,9 +127,14 @@ loom-mario-term
 
 ```sh
 go install github.com/ujjwalvivek/loom/examples/mario-term@latest
-# or:
+mario-term
+
+# Or install and run the graphical example:
 go install github.com/ujjwalvivek/loom/examples/mario@latest
+mario
 ```
+
+`go install` names the binaries after their package directories (`mario-term` and `mario`; `.exe` on Windows). The installers above use the `loom-mario-term` release name.
 
 **Install From Source**:
 
