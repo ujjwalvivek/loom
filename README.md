@@ -4,7 +4,7 @@ Loom is a lightweight, concurrent, custom 2D game engine in Go. Built to explore
 
 Loom is built directly on top of **OpenGL 3.3** for graphics, **GLFW 3.3** for window management and inputs, and **Oto v3** for low-level audio streaming. It's concurrent. It's fast. It's bloat-free. It's minimal by design, you get the core systems and add what you need on top.
 
-> Since the engine uses OpenGL and GLFW, your system needs to support graphics rendering. On Windows, GLFW DLLs are loaded dynamically, so you don't need to configure compile toolchains. Make sure you have Go installed (version 1.25 or newer is recommended).
+> Since the engine uses OpenGL and GLFW, your system needs to support graphics rendering. On Windows, building the graphical example from source requires a C compiler for GLFW (the release workflow uses MinGW). The pre-built binaries do not require a compiler. Make sure you have Go installed (version 1.25 or newer is recommended).
 
 ## Philosophy
 
@@ -101,9 +101,14 @@ loom-mario-term
 
 ```sh
 go install github.com/ujjwalvivek/loom/examples/mario-term@latest
-# or:
+mario-term
+
+# Or install and run the graphical example:
 go install github.com/ujjwalvivek/loom/examples/mario@latest
+mario
 ```
+
+`go install` names the binaries after their package directories (`mario-term` and `mario`; `.exe` on Windows). The installers above use the `loom-mario-term` release name.
 
 **Install From Source**:
 
