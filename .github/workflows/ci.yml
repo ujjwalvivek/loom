@@ -47,5 +47,13 @@ jobs:
           go build -o dist/ ./examples/mario-term
           go build -o dist/ ./examples/mario
 
+      # The terminal game must stay free of C, so it runs on machines with no window or sound libraries
+      - name: Build terminal example without cgo
+        env:
+          CGO_ENABLED: 0
+        run: |
+          go vet ./examples/mario-term
+          go build -o dist/nocgo/ ./examples/mario-term
+
       - name: Test
         run: go test ${{ matrix.race }} ./...
