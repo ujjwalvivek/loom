@@ -58,7 +58,7 @@ func Run(initialScene Scene, config Config) {
 	gl.Enable(gl.BLEND)
 	gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 
-	// Disable VSync to control framerate pacing in engine.Loop
+	// Disable VSync, frames are paced to TargetFPS by Loop.Wait
 	glfw.SwapInterval(0)
 
 	// Initialize input system
@@ -87,11 +87,15 @@ func Run(initialScene Scene, config Config) {
 		// Poll window events (must occur on the main thread)
 		glfw.PollEvents()
 
-		// Read latest physics state snapshot if available (non-blocking)
-		select {
-		case newState := <-ctx.Physics.StateChan:
-			ctx.Physics.UpdateState(newState)
-		default:
+		// Drain queued physics snapshots so the frame uses the latest one (non-blocking).
+		// Physics ticks faster than the capped frame rate, so there can be more than one.
+		for draining := true; draining; {
+			select {
+			case newState := <-ctx.Physics.StateChan:
+				ctx.Physics.UpdateState(newState)
+			default:
+				draining = false
+			}
 		}
 
 		// Update actions and snapshot input state for the current frame
@@ -165,6 +169,9 @@ func Run(initialScene Scene, config Config) {
 
 		// Transition transient input states
 		inputSys.PostUpdate()
+
+		// Hold the frame until TargetFPS allows the next one
+		loop.Wait()
 	}
 
 	// Unload all scenes on shutdown
