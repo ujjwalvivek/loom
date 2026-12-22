@@ -482,7 +482,6 @@ func main() {
 		Height:    720,
 		Title:     "loom Mario",
 		TargetFPS: 60, // 60 FPS standard retro pacing
-		Pixelated: true,
 		GC: engine.GCConfig{
 			GOGC:             100,
 			GoMemLimit:       256,

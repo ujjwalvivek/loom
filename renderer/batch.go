@@ -1,7 +1,10 @@
 package renderer
 
 import (
+	"math"
+
 	"github.com/go-gl/gl/v3.3-core/gl"
+	loommath "github.com/ujjwalvivek/loom/math"
 )
 
 type Batcher struct {
@@ -50,15 +53,15 @@ func NewBatcher(maxQuads int, solidTex *Texture) *Batcher {
 	stride := int32(8 * 4)
 
 	// Position (Location 0, Vec2)
-	gl.VertexAttribPointer(0, 2, gl.FLOAT, false, stride, gl.PtrOffset(0))
+	gl.VertexAttribPointerWithOffset(0, 2, gl.FLOAT, false, stride, 0)
 	gl.EnableVertexAttribArray(0)
 
 	// UV (Location 1, Vec2)
-	gl.VertexAttribPointer(1, 2, gl.FLOAT, false, stride, gl.PtrOffset(2*4))
+	gl.VertexAttribPointerWithOffset(1, 2, gl.FLOAT, false, stride, 2*4)
 	gl.EnableVertexAttribArray(1)
 
 	// Color (Location 2, Vec4)
-	gl.VertexAttribPointer(2, 4, gl.FLOAT, false, stride, gl.PtrOffset(4*4))
+	gl.VertexAttribPointerWithOffset(2, 4, gl.FLOAT, false, stride, 4*4)
 	gl.EnableVertexAttribArray(2)
 
 	gl.BindVertexArray(0)
@@ -66,7 +69,16 @@ func NewBatcher(maxQuads int, solidTex *Texture) *Batcher {
 	return b
 }
 
-func (b *Batcher) DrawQuad(x, y, w, h float32, u0, v0, u1, v1 float32, r, g, bVal, a float32, textureID uint32, shader *Shader) {
+// Quad is one textured rectangle. Angle turns it around its center, in radians,
+// clockwise on screen.
+type Quad struct {
+	X, Y, W, H     float32
+	U0, V0, U1, V1 float32
+	Angle          float32
+	Color          loommath.Color
+}
+
+func (b *Batcher) DrawQuad(q Quad, textureID uint32, shader *Shader) {
 	if b.quadsCount >= b.maxQuads || textureID != b.activeTexture || b.activeShader == nil || shader.ID != b.activeShader.ID {
 		b.Flush()
 	}
@@ -74,49 +86,36 @@ func (b *Batcher) DrawQuad(x, y, w, h float32, u0, v0, u1, v1 float32, r, g, bVa
 	b.activeTexture = textureID
 	b.activeShader = shader
 
-	idx := b.quadsCount * 32
-
-	// V0: Top-Left
-	b.vertices[idx+0] = x
-	b.vertices[idx+1] = y
-	b.vertices[idx+2] = u0
-	b.vertices[idx+3] = v0
-	b.vertices[idx+4] = r
-	b.vertices[idx+5] = g
-	b.vertices[idx+6] = bVal
-	b.vertices[idx+7] = a
-
-	// V1: Top-Right
-	b.vertices[idx+8] = x + w
-	b.vertices[idx+9] = y
-	b.vertices[idx+10] = u1
-	b.vertices[idx+11] = v0
-	b.vertices[idx+12] = r
-	b.vertices[idx+13] = g
-	b.vertices[idx+14] = bVal
-	b.vertices[idx+15] = a
-
-	// V2: Bottom-Right
-	b.vertices[idx+16] = x + w
-	b.vertices[idx+17] = y + h
-	b.vertices[idx+18] = u1
-	b.vertices[idx+19] = v1
-	b.vertices[idx+20] = r
-	b.vertices[idx+21] = g
-	b.vertices[idx+22] = bVal
-	b.vertices[idx+23] = a
-
-	// V3: Bottom-Left
-	b.vertices[idx+24] = x
-	b.vertices[idx+25] = y + h
-	b.vertices[idx+26] = u0
-	b.vertices[idx+27] = v1
-	b.vertices[idx+28] = r
-	b.vertices[idx+29] = g
-	b.vertices[idx+30] = bVal
-	b.vertices[idx+31] = a
-
+	start := b.quadsCount * 32
+	q.write(b.vertices[start : start+32])
 	b.quadsCount++
+}
+
+// write fills in the 4 vertices, 8 floats each: x, y, u, v, r, g, b, a.
+func (q Quad) write(v []float32) {
+	// Top-left, top-right, bottom-right, bottom-left
+	xs := [4]float32{q.X, q.X + q.W, q.X + q.W, q.X}
+	ys := [4]float32{q.Y, q.Y, q.Y + q.H, q.Y + q.H}
+	us := [4]float32{q.U0, q.U1, q.U1, q.U0}
+	vs := [4]float32{q.V0, q.V0, q.V1, q.V1}
+
+	if q.Angle != 0 {
+		s, c := math.Sincos(float64(q.Angle))
+		sin, cos := float32(s), float32(c)
+		cx, cy := q.X+q.W/2, q.Y+q.H/2
+		for i := range xs {
+			dx, dy := xs[i]-cx, ys[i]-cy
+			xs[i] = cx + dx*cos - dy*sin
+			ys[i] = cy + dx*sin + dy*cos
+		}
+	}
+
+	for i := range xs {
+		vertex := v[i*8 : i*8+8]
+		vertex[0], vertex[1] = xs[i], ys[i]
+		vertex[2], vertex[3] = us[i], vs[i]
+		vertex[4], vertex[5], vertex[6], vertex[7] = q.Color.R, q.Color.G, q.Color.B, q.Color.A
+	}
 }
 
 func (b *Batcher) Flush() {
@@ -131,10 +130,10 @@ func (b *Batcher) Flush() {
 
 	gl.BindBuffer(gl.ARRAY_BUFFER, b.vbo)
 	// BufferSubData ensures we only send the written chunk of vertices to GPU
-	gl.BufferSubData(gl.ARRAY_BUFFER, 0, b.quadsCount*32*4, gl.Ptr(b.vertices))
+	gl.BufferSubData(gl.ARRAY_BUFFER, 0, b.quadsCount*32*4, gl.Ptr(&b.vertices[0]))
 
 	gl.BindVertexArray(b.vao)
-	gl.DrawElements(gl.TRIANGLES, int32(b.quadsCount*6), gl.UNSIGNED_INT, gl.PtrOffset(0))
+	gl.DrawElementsWithOffset(gl.TRIANGLES, int32(b.quadsCount*6), gl.UNSIGNED_INT, 0)
 	gl.BindVertexArray(0)
 
 	b.quadsCount = 0

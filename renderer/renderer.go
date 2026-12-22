@@ -12,7 +12,8 @@ type SpriteOptions struct {
 	U0, V0, U1, V1 float32
 	FlipX          bool
 	FlipY          bool
-	Angle          float32
+	Angle          float32        // radians around the center, clockwise on screen
+	Tint           loommath.Color // multiplies the texture. The zero value leaves it as it is
 }
 
 type RenderSystem struct {
@@ -25,6 +26,11 @@ type RenderSystem struct {
 	radialTex   *Texture
 	noiseTex    *Texture
 	batchShader *Shader
+	proj        [16]float32
+
+	// PostFX is applied to the finished frame and can change at any time.
+	// Set it to NoPostFX to show the frame as it was drawn.
+	PostFX PostFXSettings
 }
 
 func NewRenderSystem(width, height int32) *RenderSystem {
@@ -54,6 +60,7 @@ func NewRenderSystem(width, height int32) *RenderSystem {
 		radialTex:   radialTex,
 		noiseTex:    noiseTex,
 		batchShader: shader,
+		PostFX:      DefaultPostFX,
 	}
 }
 
@@ -61,16 +68,14 @@ func (rs *RenderSystem) Begin() {
 	rs.postfx.Begin()
 	gl.ClearColor(0.0, 0.0, 0.0, 1.0)
 	gl.Clear(gl.COLOR_BUFFER_BIT)
-	
+
 	// Upload camera projection matrix to batch shader
-	rs.batchShader.Use()
-	proj := rs.Camera.GetProjectionMatrix(float32(rs.width), float32(rs.height))
-	rs.batchShader.SetUniformMat4("u_Proj", &proj)
+	rs.setProjection(rs.Camera)
 }
 
 func (rs *RenderSystem) End(time float32) {
 	rs.batcher.Flush()
-	rs.postfx.End(time)
+	rs.postfx.End(time, rs.PostFX)
 }
 
 func (rs *RenderSystem) Update(dt float32) {
@@ -83,13 +88,11 @@ func (rs *RenderSystem) Clear(color loommath.Color) {
 }
 
 func (rs *RenderSystem) Rect(pos, size loommath.Vec2, color loommath.Color) {
-	rs.batcher.DrawQuad(
-		pos.X, pos.Y, size.X, size.Y,
-		0, 0, 1, 1,
-		color.R, color.G, color.B, color.A,
-		rs.solidTex.ID,
-		rs.batchShader,
-	)
+	rs.batcher.DrawQuad(Quad{
+		X: pos.X, Y: pos.Y, W: size.X, H: size.Y,
+		U1: 1, V1: 1,
+		Color: color,
+	}, rs.solidTex.ID, rs.batchShader)
 }
 
 func (rs *RenderSystem) Sprite(pos, size loommath.Vec2, textureID uint32, options SpriteOptions) {
@@ -111,41 +114,45 @@ func (rs *RenderSystem) Sprite(pos, size loommath.Vec2, textureID uint32, option
 		tid = rs.solidTex.ID
 	}
 
-	rs.batcher.DrawQuad(
-		pos.X, pos.Y, size.X, size.Y,
-		u0, v0, u1, v1,
-		1, 1, 1, 1,
-		tid,
-		rs.batchShader,
-	)
+	tint := options.Tint
+	if tint == (loommath.Color{}) {
+		tint = loommath.ColorWhite
+	}
+
+	rs.batcher.DrawQuad(Quad{
+		X: pos.X, Y: pos.Y, W: size.X, H: size.Y,
+		U0: u0, V0: v0, U1: u1, V1: v1,
+		Angle: options.Angle,
+		Color: tint,
+	}, tid, rs.batchShader)
 }
 
 func (rs *RenderSystem) Circle(pos loommath.Vec2, radius float32, color loommath.Color) {
 	// Draw using pre-generated radial texture
-	rs.batcher.DrawQuad(
-		pos.X-radius, pos.Y-radius, radius*2, radius*2,
-		0, 0, 1, 1,
-		color.R, color.G, color.B, color.A,
-		rs.radialTex.ID,
-		rs.batchShader,
-	)
+	rs.batcher.DrawQuad(Quad{
+		X: pos.X - radius, Y: pos.Y - radius, W: radius * 2, H: radius * 2,
+		U1: 1, V1: 1,
+		Color: color,
+	}, rs.radialTex.ID, rs.batchShader)
 }
 
 func (rs *RenderSystem) Line(a, b loommath.Vec2, color loommath.Color, thickness float32) {
-	dx := b.X - a.X
-	dy := b.Y - a.Y
-	length := float32(math.Sqrt(float64(dx*dx + dy*dy)))
-	if length == 0 {
+	if a == b {
 		return
 	}
+	rs.batcher.DrawQuad(lineQuad(a, b, color, thickness), rs.solidTex.ID, rs.batchShader)
+}
 
-	rs.batcher.DrawQuad(
-		a.X, a.Y-thickness/2.0, length, thickness,
-		0, 0, 1, 1,
-		color.R, color.G, color.B, color.A,
-		rs.solidTex.ID,
-		rs.batchShader,
-	)
+// lineQuad is a thin rectangle from a to b, turned to point from one to the other.
+func lineQuad(a, b loommath.Vec2, color loommath.Color, thickness float32) Quad {
+	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
+	length := float32(math.Hypot(dx, dy))
+	return Quad{
+		X: (a.X + b.X - length) / 2, Y: (a.Y + b.Y - thickness) / 2, W: length, H: thickness,
+		U1: 1, V1: 1,
+		Angle: float32(math.Atan2(dy, dx)),
+		Color: color,
+	}
 }
 
 func (rs *RenderSystem) GetSolidTexture() *Texture {
@@ -163,20 +170,22 @@ func (rs *RenderSystem) GetNoiseTexture() *Texture {
 func (rs *RenderSystem) SetUISpace(uiSpace bool) {
 	// Flush current batch to push world quads before we change projection
 	rs.batcher.Flush()
-	
-	rs.batchShader.Use()
-	var proj [16]float32
+
 	if uiSpace {
 		// Centered camera representing static screen coordinates (0 to width, 0 to height)
-		tempCam := &Camera{
+		rs.setProjection(&Camera{
 			Pos:  loommath.Vec2{X: float32(rs.width) / 2.0, Y: float32(rs.height) / 2.0},
 			Zoom: 1.0,
-		}
-		proj = tempCam.GetProjectionMatrix(float32(rs.width), float32(rs.height))
+		})
 	} else {
-		proj = rs.Camera.GetProjectionMatrix(float32(rs.width), float32(rs.height))
+		rs.setProjection(rs.Camera)
 	}
-	rs.batchShader.SetUniformMat4("u_Proj", &proj)
+}
+
+func (rs *RenderSystem) setProjection(camera *Camera) {
+	rs.proj = camera.GetProjectionMatrix(float32(rs.width), float32(rs.height))
+	rs.batchShader.Use()
+	rs.batchShader.SetUniformMat4("u_Proj", &rs.proj)
 }
 
 func (rs *RenderSystem) Delete() {
