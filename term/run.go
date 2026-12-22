@@ -30,15 +30,24 @@ func Run(scene engine.Scene, config engine.Config) {
 	}
 	fmt.Print("\033]0;" + config.Title + "\007") // window title
 	screen := newScreen(config, ctx.Camera)
-	screen.Open()
-	defer screen.Shutdown()
 	defer keys.Shutdown()
+	defer openTerminal(screen, keys)()
 	ctx.Draw = screen
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 
 	engine.RunWith(ctx, &frontEnd{screen: screen, keys: keys, quit: quit}, scene, config)
+}
+
+// openTerminal takes over the terminal and returns the function that gives it back.
+func openTerminal(screen *Screen, keys *keyboard) (closeTerminal func()) {
+	screen.Open()
+	keys.start()
+	return func() {
+		keys.stop()
+		screen.Shutdown()
+	}
 }
 
 type frontEnd struct {

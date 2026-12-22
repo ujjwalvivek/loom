@@ -46,7 +46,7 @@ var (
 	procGetAsyncKeyState = user32.NewProc("GetAsyncKeyState")
 )
 
-// newKeyboard sets the terminal to raw mode (to disable echo) and starts the Windows Console API polling loop.
+// newKeyboard sets the terminal to raw mode (to disable echo). Call start to read keys.
 func newKeyboard() (*keyboard, error) {
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -72,10 +72,15 @@ func newKeyboard() (*keyboard, error) {
 		focused:        true,
 	}
 
-	go ti.poll()
-
 	return ti, nil
 }
+
+// start begins the Windows Console API polling loop.
+func (ti *keyboard) start() {
+	go ti.poll()
+}
+
+func (ti *keyboard) stop() {}
 
 // Shutdown restores the terminal state.
 func (ti *keyboard) Shutdown() {
