@@ -234,3 +234,68 @@ func TestSyncTakesNewestSnapshot(t *testing.T) {
 		t.Errorf("handing over a snapshot allocates %v times", n)
 	}
 }
+
+func TestContacts(t *testing.T) {
+	box := loommath.Rect{X: 5000, Y: 100, W: 40, H: 40}
+	tests := []struct {
+		name string
+		x, y float32 // of a 10x10 body
+		push loommath.Vec2
+		want Contacts
+	}{
+		{"on top", 5010, 85, loommath.Vec2{Y: 400}, Contacts{Below: true}},
+		{"head against it", 5010, 145, loommath.Vec2{Y: -400}, Contacts{Above: true}},
+		{"wall on the right", 4985, 115, loommath.Vec2{X: 400}, Contacts{Right: true}},
+		{"wall on the left", 5045, 115, loommath.Vec2{X: -400}, Contacts{Left: true}},
+		{"nothing near", 4900, 85, loommath.Vec2{X: 1}, Contacts{}},
+		{"half a pixel above", 5010, 89.5, loommath.Vec2{X: 1}, Contacts{}},
+		{"corner to corner", 4990, 90, loommath.Vec2{X: 0, Y: -0.001}, Contacts{}},
+	}
+	for _, tt := range tests {
+		ps := NewPhysicsSystem()
+		w, body := testWorld(loommath.Rect{X: tt.x, Y: tt.y, W: 10, H: 10}, box)
+		state := func() BodyState {
+			ps.processCommands(w)
+			w.step(1.0 / 180)
+			ps.publish(w)
+			ps.Sync()
+			b, ok := ps.Body(body.Handle)
+			if !ok {
+				t.Fatal("no such body")
+			}
+			return b
+		}
+		for i := 0; i < 10; i++ {
+			ps.SetVelocity(body.Handle, tt.push)
+			state()
+		}
+		if got := state(); got.Touching != tt.want {
+			t.Errorf("%s: touching %+v, want %+v", tt.name, got.Touching, tt.want)
+		} else if tt.want != (Contacts{}) && got.Velocity != (loommath.Vec2{}) {
+			t.Errorf("%s: velocity %v, want it stopped", tt.name, got.Velocity)
+		}
+
+		// A body that stands still keeps its contacts until what it touches is gone
+		w.remove(1)
+		if got := state(); got.Touching != (Contacts{}) {
+			t.Errorf("%s: still touching %+v after the box is gone", tt.name, got.Touching)
+		}
+	}
+}
+
+// A floor is not a wall, however many tiles it is made of.
+func TestFloorIsNoWall(t *testing.T) {
+	var tiles []loommath.Rect
+	for i := 0; i < 50; i++ {
+		tiles = append(tiles, loommath.Rect{X: 5000 + float32(i)*16, Y: 100, W: 16, H: 16})
+	}
+	w, body := testWorld(loommath.Rect{X: 5010, Y: 83, W: 10, H: 10}, tiles...)
+	body.moves = true
+	for i := 0; i < 400; i++ {
+		body.Velocity = loommath.Vec2{X: 220, Y: 800}
+		w.step(1.0 / 180)
+		if i > 10 && body.touching != (Contacts{Below: true}) {
+			t.Fatalf("step %d: touching %+v, want only below", i, body.touching)
+		}
+	}
+}

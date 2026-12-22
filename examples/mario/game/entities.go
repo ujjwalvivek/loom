@@ -110,16 +110,8 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 
 	// 2. Process Player Logic
 	if player.Alive && !player.Win {
-		// Query under feet to determine if player is standing on a solid body
-		feetRect := math.Rect{X: playerPos.X + 1, Y: playerPos.Y + 38, W: 30, H: 4}
-		bodiesBelow := ctx.Physics.Query(feetRect)
-		player.IsGrounded = false
-		for _, b := range bodiesBelow {
-			if b.Handle != player.Body && b.Entity == 0 {
-				player.IsGrounded = true
-				break
-			}
-		}
+		body, _ := ctx.Physics.Body(player.Body)
+		player.IsGrounded = body.Touching.Below
 
 		// Adjust vertical physics on landing
 		if player.IsGrounded {
@@ -131,8 +123,8 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 		}
 
 		// Head Bump Brick Collision - if moving upwards
-		if player.Velocity.Y < 0 {
-			headRect := math.Rect{X: playerPos.X + 1, Y: playerPos.Y - 4, W: 30, H: 4}
+		if player.Velocity.Y < 0 && body.Touching.Above {
+			headRect := math.Rect{X: playerPos.X, Y: playerPos.Y - 4, W: 32, H: 4}
 			if b, ok := nearestSolid(ctx.Physics.Query(headRect), playerPos.X+16); ok {
 				// Identify grid coordinate
 				gridX := int((b.Pos.X + b.Size.X/2.0) / TileWidth)
@@ -194,16 +186,8 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 			g.Velocity.Y = 400.0
 		}
 
-		// Query under feet to determine if Goomba is standing on a solid body
-		gFeetRect := math.Rect{X: gPos.X + 4, Y: gPos.Y + 30, W: 24, H: 4}
-		gBodiesBelow := ctx.Physics.Query(gFeetRect)
-		gGrounded := false
-		for _, b := range gBodiesBelow {
-			if b.Handle != g.Body && b.Entity != uint32(player.Entity) {
-				gGrounded = true
-				break
-			}
-		}
+		body, _ := ctx.Physics.Body(g.Body)
+		gGrounded := body.Touching.Below
 		if gGrounded {
 			if g.Velocity.Y > 0 {
 				g.Velocity.Y = 0
@@ -217,31 +201,10 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 			g.Velocity.X = 60.0
 		}
 
-		// Query walls in front of Goomba to rebound directions
-		// Use H=12 and YOffset=2 to ensure the detection box is centered vertically.
-		// Use a tight 1px overlap on the edge (W=2, X=gPos.X-1 for left, and X=gPos.X+31 for right)
-		// so Goombas visually touch the pipe/enemy before flipping, preventing mid-air flips.
-		// Only check side collisions when grounded to avoid false mid-air wall flips.
-		if gGrounded {
-			var sideRect math.Rect
-			if g.FacingLeft {
-				sideRect = math.Rect{X: gPos.X - 1.0, Y: gPos.Y + 2, W: 2, H: 12}
-			} else {
-				sideRect = math.Rect{X: gPos.X + 31.0, Y: gPos.Y + 2, W: 2, H: 12}
-			}
-			bodiesSide := ctx.Physics.Query(sideRect)
-			for _, b := range bodiesSide {
-				if b.Handle != g.Body && b.Entity != uint32(player.Entity) {
-					g.FacingLeft = !g.FacingLeft
-					// Update velocity immediately so it doesn't push into the wall for a frame
-					if g.FacingLeft {
-						g.Velocity.X = -60.0
-					} else {
-						g.Velocity.X = 60.0
-					}
-					break
-				}
-			}
+		// Turn around at walls and other goombas, but not in mid-air
+		if gGrounded && (g.FacingLeft && body.Touching.Left || !g.FacingLeft && body.Touching.Right) {
+			g.FacingLeft = !g.FacingLeft
+			g.Velocity.X = -g.Velocity.X
 		}
 
 		ctx.Physics.SetVelocity(g.Body, g.Velocity)
@@ -256,8 +219,9 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 			goombaRect := math.Rect{X: gPosition.X + 2, Y: gPosition.Y + 2, W: 28, H: 26}
 
 			if marioRect.Intersects(goombaRect) {
-				// Stomp detection: check if Mario is falling onto the Goomba
-				if player.Velocity.Y >= 0 && playerPos.Y+32 <= gPosition.Y+10 {
+				// Stomp detection: check if Mario is falling onto the Goomba. A fast fall can
+				// pass its head within one frame, so go by where he was a frame ago.
+				if player.Velocity.Y >= 0 && playerPos.Y+32-player.Velocity.Y*dt <= gPosition.Y+10 {
 					g.Alive = false
 					g.SquishedTime = 0.6           // render squished sprite for 0.6s
 					ctx.Physics.RemoveBody(g.Body) // stop physical collisions
