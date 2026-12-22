@@ -209,18 +209,14 @@ func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 		activeBodies := ctx.Physics.Query(loommath.Rect{X: s.camX - 300, Y: -1000, W: 1500, H: 2500})
 		for _, b := range activeBodies {
 			if b.Handle == s.player.Body {
-				posVal := ctx.ECS.Get(s.player.Entity, ecs.TypePosition)
-				if posVal != nil {
-					p := posVal.(*ecs.Position)
+				if p := ecs.Get[ecs.Position](ctx.ECS, s.player.Entity); p != nil {
 					p.X = b.Pos.X
 					p.Y = b.Pos.Y
 				}
 			}
 			for _, g := range s.goombas {
 				if b.Handle == g.Body && g.Alive {
-					gPosVal := ctx.ECS.Get(g.Entity, ecs.TypePosition)
-					if gPosVal != nil {
-						gp := gPosVal.(*ecs.Position)
+					if gp := ecs.Get[ecs.Position](ctx.ECS, g.Entity); gp != nil {
 						gp.X = b.Pos.X
 						gp.Y = b.Pos.Y
 					}
@@ -235,9 +231,7 @@ func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 		s.lvl.Update(dt)
 
 		// Check coin collections
-		playerPosVal := ctx.ECS.Get(s.player.Entity, ecs.TypePosition)
-		if playerPosVal != nil {
-			p := playerPosVal.(*ecs.Position)
+		if p := ecs.Get[ecs.Position](ctx.ECS, s.player.Entity); p != nil {
 			px := int((p.X + 16) / TileWidth)
 			py := int((p.Y + 19) / TileHeight)
 			if px >= 0 && px < GridCols && py >= 0 && py < GridRows {
@@ -270,8 +264,7 @@ func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 		}
 
 		// Horizontal Camera scroll clamped to grid margins
-		if playerPosVal != nil {
-			p := playerPosVal.(*ecs.Position)
+		if p := ecs.Get[ecs.Position](ctx.ECS, s.player.Entity); p != nil {
 			targetCamX := p.X - 640.0/2.0
 			if targetCamX < 0 {
 				targetCamX = 0

@@ -79,11 +79,10 @@ func (l blocky) draw(s *MarioScene, ctx *engine.Context) {
 	}
 
 	for _, g := range s.goombas {
-		gPosVal := ctx.ECS.Get(g.Entity, ecs.TypePosition)
-		if gPosVal == nil {
+		gp := ecs.Get[ecs.Position](ctx.ECS, g.Entity)
+		if gp == nil {
 			continue
 		}
-		gp := gPosVal.(*ecs.Position)
 		wx := gp.X - s.camX
 		pos := loommath.Vec2{
 			X: wx / 5.33,
@@ -94,9 +93,7 @@ func (l blocky) draw(s *MarioScene, ctx *engine.Context) {
 		l.drawGoomba(ctx.Draw, pos, g.Alive, walkCycle)
 	}
 
-	playerPosVal := ctx.ECS.Get(s.player.Entity, ecs.TypePosition)
-	if playerPosVal != nil {
-		p := playerPosVal.(*ecs.Position)
+	if p := ecs.Get[ecs.Position](ctx.ECS, s.player.Entity); p != nil {
 		wx := p.X - s.camX
 		pos := loommath.Vec2{
 			X: wx / 5.33,

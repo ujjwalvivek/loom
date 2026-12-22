@@ -74,7 +74,7 @@ The engine is broken down into small, focused modules under the root directory:
 * **`renderer/`**: An OpenGL 3.3 batch renderer, the canvas of a window. It batches sprites, textured shapes, and solids into a single draw call where possible. Textures, sprites, and post effects only exist here, so reach them with `window.Renderer(ctx)`. Bloom, vignette, film grain, and color grading are settings on its `PostFX`, and `renderer.NoPostFX` turns them off.
 * **`physics/`**: An AABB swept-collision physics system. It uses a **multi-pass sliding solver** (up to 4 passes per tick). When a player jumps or runs into a wall, it slides their velocity vector smoothly along the surface rather than stopping them dead in their tracks, making it ideal for snappy platformer movement.
 * **`audio/`**: A retro-themed procedural audio system. It features a chiptune synthesizer supporting square, triangle, sawtooth, sine, and noise generators. Sound effects utilize custom ADSR envelopes, and background music is driven by a programmable step sequencer. Without a sound device, games run in silence.
-* **`ecs/`**: A lightweight Entity Component System (ECS) with six built-in component types, including positions, velocities, and physics bodies. It can run systems in parallel batches (`World.RunSystems`), but the main loop does not call it for you.
+* **`ecs/`**: A lightweight Entity Component System (ECS). Any Go struct can be a component, and a few common ones, like positions and velocities, come built in. It can run systems in parallel batches (`World.RunSystems`), but the main loop does not call it for you.
 * **`input/`**: Keyboard and mouse state, with its own key names, to poll held keys or catch discrete keypresses. It does not depend on GLFW, so the terminal build uses the same keys.
 * **`loop/`**: Frame timing and pacing, shared by both builds.
 * **`math/`**: Standard 2D vector and rectangle math structures, plus a linear feedback shift register (LFSR) for retro noise generation.
@@ -102,9 +102,6 @@ The core systems work, and the following features are pending implementation:
    * Some planned independent files were skipped and their logic was just shoved into the main package files to save time:
      * audio/mixer.go: Doesn't exist. The volume groups and distance-attenuation panning logic are currently just baked directly into synth.go and audio.go.
      * physics/layers.go: Doesn't exist. The 32-bit collision layer mask checks are just a small helper in world.go.
-5. **ECS Concurrent Write Safety**:
-    * Archetype storage needs read/write separation when parallel systems execute.
-    * Decide between per-archetype RWMutex vs channel-based write batching before implementing.
 
 ## Install Examples
 
