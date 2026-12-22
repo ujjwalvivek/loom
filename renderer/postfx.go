@@ -4,6 +4,31 @@ import (
 	"log"
 
 	"github.com/go-gl/gl/v3.3-core/gl"
+	loommath "github.com/ujjwalvivek/loom/math"
+)
+
+// PostFXSettings controls the effects applied to the finished frame.
+// An effect with an intensity of 0 is off.
+type PostFXSettings struct {
+	Bloom          float32 // glow around bright areas
+	BloomThreshold float32 // brightness, from 0 to 1, at which the glow starts
+
+	Vignette       float32 // width of the dark fade towards the edges
+	VignetteRadius float32 // distance from the center, in screens, at which it is fully dark
+
+	Grain float32 // film noise
+
+	Contrast   float32 // 1 is unchanged
+	Saturation float32 // 1 is unchanged, 0 is grayscale
+	Tint       loommath.Color
+}
+
+var (
+	// DefaultPostFX is a soft glow with slightly richer colors.
+	DefaultPostFX = PostFXSettings{Bloom: 0.71, BloomThreshold: 0.85, Contrast: 1.05, Saturation: 1.1, Tint: loommath.ColorWhite}
+
+	// NoPostFX leaves the frame as it was drawn.
+	NoPostFX = PostFXSettings{Contrast: 1, Saturation: 1, Tint: loommath.ColorWhite}
 )
 
 type PostFX struct {
@@ -102,78 +127,77 @@ func (p *PostFX) Begin() {
 	gl.Viewport(0, 0, p.width, p.height)
 }
 
-func (p *PostFX) End(time float32) {
-	// Unbind framebuffer to return rendering directly to screen buffer
-	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
-	gl.Viewport(0, 0, p.width, p.height)
-
-	// Brightness Extraction
-	gl.BindFramebuffer(gl.FRAMEBUFFER, p.pingFBO[0])
-	gl.Viewport(0, 0, p.width/2, p.height/2)
-	gl.Clear(gl.COLOR_BUFFER_BIT)
-	
-	p.extractShader.Use()
-	p.extractShader.SetUniform1f("u_Threshold", 0.85)
-	
-	gl.ActiveTexture(gl.TEXTURE0)
-	gl.BindTexture(gl.TEXTURE_2D, p.sceneTex)
-	p.extractShader.SetUniform1i("u_Scene", 0)
-
+func (p *PostFX) End(time float32, fx PostFXSettings) {
 	gl.BindVertexArray(p.quadVAO)
-	gl.DrawArrays(gl.TRIANGLES, 0, 6)
 
-	// Ping-pong Gaussian Blur (horizontal/vertical swapping passes)
-	horizontal := true
-	p.blurShader.Use()
-	
-	for i := 0; i < 4; i++ {
-		gl.BindFramebuffer(gl.FRAMEBUFFER, p.pingFBO[toInt(horizontal)])
-		p.blurShader.SetUniform1i("u_Horizontal", toInt32(horizontal))
-		
-		gl.ActiveTexture(gl.TEXTURE0)
-		gl.BindTexture(gl.TEXTURE_2D, p.pingTex[toInt(!horizontal)])
-		p.blurShader.SetUniform1i("u_Image", 0)
-		
-		gl.DrawArrays(gl.TRIANGLES, 0, 6)
-		horizontal = !horizontal
+	var bloomTex uint32
+	if fx.Bloom > 0 {
+		bloomTex = p.renderBloom(fx.BloomThreshold)
 	}
 
-	// Final Composite pass
+	// Composite onto the screen
 	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 	gl.Viewport(0, 0, p.width, p.height)
 	gl.Clear(gl.COLOR_BUFFER_BIT)
 
 	p.compositeShader.Use()
 	p.compositeShader.SetUniform1f("u_Time", time)
-	
-	// Bloom
-	p.compositeShader.SetUniform1i("u_BloomEnabled", 1)
-	p.compositeShader.SetUniform1f("u_BloomIntensity", 0.71)
 
-	// Vignette
-	p.compositeShader.SetUniform1i("u_VignetteEnabled", 0)
-	p.compositeShader.SetUniform1f("u_VignetteIntensity", 0.0)
-	p.compositeShader.SetUniform1f("u_VignetteRoundness", 0.0)
+	p.compositeShader.SetUniform1i("u_BloomEnabled", toInt32(fx.Bloom > 0))
+	p.compositeShader.SetUniform1f("u_BloomIntensity", fx.Bloom)
 
-	// Film Grain
-	p.compositeShader.SetUniform1i("u_GrainEnabled", 0)
-	p.compositeShader.SetUniform1f("u_GrainIntensity", 0.0)
+	p.compositeShader.SetUniform1i("u_VignetteEnabled", toInt32(fx.Vignette > 0))
+	p.compositeShader.SetUniform1f("u_VignetteIntensity", fx.Vignette)
+	p.compositeShader.SetUniform1f("u_VignetteRoundness", fx.VignetteRadius)
 
-	// Color Grading
-	p.compositeShader.SetUniform1f("u_Contrast", 1.05)
-	p.compositeShader.SetUniform1f("u_Saturation", 1.1)
-	p.compositeShader.SetUniform3f("u_ColorTint", 1.0, 1.0, 1.0)
+	p.compositeShader.SetUniform1i("u_GrainEnabled", toInt32(fx.Grain > 0))
+	p.compositeShader.SetUniform1f("u_GrainIntensity", fx.Grain)
+
+	p.compositeShader.SetUniform1f("u_Contrast", fx.Contrast)
+	p.compositeShader.SetUniform1f("u_Saturation", fx.Saturation)
+	p.compositeShader.SetUniform3f("u_ColorTint", fx.Tint.R, fx.Tint.G, fx.Tint.B)
 
 	gl.ActiveTexture(gl.TEXTURE0)
 	gl.BindTexture(gl.TEXTURE_2D, p.sceneTex)
 	p.compositeShader.SetUniform1i("u_Scene", 0)
 
 	gl.ActiveTexture(gl.TEXTURE1)
-	gl.BindTexture(gl.TEXTURE_2D, p.pingTex[toInt(!horizontal)])
+	gl.BindTexture(gl.TEXTURE_2D, bloomTex)
 	p.compositeShader.SetUniform1i("u_BloomBlur", 1)
 
 	gl.DrawArrays(gl.TRIANGLES, 0, 6)
 	gl.BindVertexArray(0)
+}
+
+// renderBloom blurs the bright parts of the scene and returns the texture holding them.
+func (p *PostFX) renderBloom(threshold float32) uint32 {
+	// Brightness Extraction
+	gl.BindFramebuffer(gl.FRAMEBUFFER, p.pingFBO[0])
+	gl.Viewport(0, 0, p.width/2, p.height/2)
+	gl.Clear(gl.COLOR_BUFFER_BIT)
+
+	p.extractShader.Use()
+	p.extractShader.SetUniform1f("u_Threshold", threshold)
+
+	gl.ActiveTexture(gl.TEXTURE0)
+	gl.BindTexture(gl.TEXTURE_2D, p.sceneTex)
+	p.extractShader.SetUniform1i("u_Scene", 0)
+
+	gl.DrawArrays(gl.TRIANGLES, 0, 6)
+
+	// Ping-pong Gaussian Blur (horizontal/vertical swapping passes)
+	horizontal := true
+	p.blurShader.Use()
+	p.blurShader.SetUniform1i("u_Image", 0)
+
+	for i := 0; i < 4; i++ {
+		gl.BindFramebuffer(gl.FRAMEBUFFER, p.pingFBO[toInt(horizontal)])
+		p.blurShader.SetUniform1i("u_Horizontal", toInt32(horizontal))
+		gl.BindTexture(gl.TEXTURE_2D, p.pingTex[toInt(!horizontal)])
+		gl.DrawArrays(gl.TRIANGLES, 0, 6)
+		horizontal = !horizontal
+	}
+	return p.pingTex[toInt(!horizontal)]
 }
 
 func (p *PostFX) Delete() {
@@ -225,9 +249,9 @@ func createScreenQuad() (uint32, uint32) {
 	gl.BufferData(gl.ARRAY_BUFFER, len(quadVertices)*4, gl.Ptr(quadVertices), gl.STATIC_DRAW)
 
 	gl.EnableVertexAttribArray(0)
-	gl.VertexAttribPointer(0, 2, gl.FLOAT, false, 4*4, gl.PtrOffset(0))
+	gl.VertexAttribPointerWithOffset(0, 2, gl.FLOAT, false, 4*4, 0)
 	gl.EnableVertexAttribArray(1)
-	gl.VertexAttribPointer(1, 2, gl.FLOAT, false, 4*4, gl.PtrOffset(2*4))
+	gl.VertexAttribPointerWithOffset(1, 2, gl.FLOAT, false, 4*4, 2*4)
 
 	gl.BindVertexArray(0)
 	return vao, vbo

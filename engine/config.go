@@ -7,7 +7,6 @@ type Config struct {
 	Height    int
 	Title     string
 	TargetFPS int
-	Pixelated bool
 	GC        GCConfig
 	Icon      []image.Image
 }
