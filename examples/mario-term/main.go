@@ -475,11 +475,7 @@ func main() {
 			running = false
 		}
 
-		select {
-		case newState := <-ctx.Physics.StateChan:
-			ctx.Physics.UpdateState(newState)
-		default:
-		}
+		ctx.Physics.Sync()
 
 		_, dt, _ := loop.Tick()
 		scene.Update(ctx, dt)

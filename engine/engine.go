@@ -87,16 +87,8 @@ func Run(initialScene Scene, config Config) {
 		// Poll window events (must occur on the main thread)
 		glfw.PollEvents()
 
-		// Drain queued physics snapshots so the frame uses the latest one (non-blocking).
-		// Physics ticks faster than the capped frame rate, so there can be more than one.
-		for draining := true; draining; {
-			select {
-			case newState := <-ctx.Physics.StateChan:
-				ctx.Physics.UpdateState(newState)
-			default:
-				draining = false
-			}
-		}
+		// Pick up the latest physics snapshot
+		ctx.Physics.Sync()
 
 		// Update actions and snapshot input state for the current frame
 		inputSys.UpdateActions()

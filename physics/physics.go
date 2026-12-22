@@ -43,7 +43,7 @@ func (ps *PhysicsState) Reset() {
 
 type PhysicsSystem struct {
 	Commands    chan PhysicsCommand
-	StateChan   chan *PhysicsState
+	StateChan   chan *PhysicsState // holds only the newest snapshot
 	RecycleChan chan *PhysicsState
 	
 	nextHandle   uint32
@@ -53,7 +53,7 @@ type PhysicsSystem struct {
 func NewPhysicsSystem() *PhysicsSystem {
 	return &PhysicsSystem{
 		Commands:    make(chan PhysicsCommand, 256),
-		StateChan:   make(chan *PhysicsState, 2),
+		StateChan:   make(chan *PhysicsState, 1),
 		RecycleChan: make(chan *PhysicsState, 2),
 	}
 }
@@ -93,6 +93,16 @@ func (ps *PhysicsSystem) SetPosition(handle BodyHandle, pos loommath.Vec2) {
 	}
 }
 
+// Sync takes in the newest physics snapshot, if there is one since the last call.
+// Call it once per frame before reading positions.
+func (ps *PhysicsSystem) Sync() {
+	select {
+	case state := <-ps.StateChan:
+		ps.UpdateState(state)
+	default:
+	}
+}
+
 // UpdateState matches main thread's state updates from physics
 func (ps *PhysicsSystem) UpdateState(newState *PhysicsState) {
 	if ps.currentState != nil {
@@ -122,11 +132,7 @@ func (ps *PhysicsSystem) Query(rect loommath.Rect) []BodyState {
 }
 
 func (ps *PhysicsSystem) Start(fps int, closeChan chan struct{}) {
-	bodies := make(map[BodyHandle]*Body)
-	grid := NewSpatialGrid(128.0)
-	
-	// Create a pre-allocated query buffer to avoid allocations in collision checks
-	queryBuffer := make([]BodyHandle, 0, 64)
+	w := newWorld()
 
 	fixedDt := 1.0 / float32(fps)
 	ticker := time.NewTicker(time.Duration(int64(fixedDt * 1e9)))
@@ -137,164 +143,64 @@ func (ps *PhysicsSystem) Start(fps int, closeChan chan struct{}) {
 		case <-closeChan:
 			return
 		case <-ticker.C:
-			processCommands(ps.Commands, bodies)
-
-			grid.Clear()
-			for _, body := range bodies {
-				grid.Insert(body)
-			}
-
-			// Continuous swept AABB and resolution with sliding
-			for _, body := range bodies {
-				if !body.Active || (body.Velocity.X == 0 && body.Velocity.Y == 0) {
-					continue
-				}
-
-				timeRemaining := fixedDt
-
-				for bump := 0; bump < 4; bump++ {
-					if body.Velocity.X == 0 && body.Velocity.Y == 0 {
-						break
-					}
-					if timeRemaining <= 0 {
-						break
-					}
-
-					// Broadphase: Query surrounding body candidates
-					sweepRange := loommath.Rect{
-						X: body.Bounds.X + minF(0, body.Velocity.X*timeRemaining),
-						Y: body.Bounds.Y + minF(0, body.Velocity.Y*timeRemaining),
-						W: body.Bounds.W + absF(body.Velocity.X*timeRemaining),
-						H: body.Bounds.H + absF(body.Velocity.Y*timeRemaining),
-					}
-					queryBuffer = grid.Query(sweepRange, queryBuffer)
-
-					// Narrowphase: Swept AABB checks
-					var earliestCollision Collision
-					earliestCollision.Time = 1.0
-
-					for _, otherHandle := range queryBuffer {
-						if otherHandle == body.Handle {
-							continue
-						}
-						other := bodies[otherHandle]
-						if other == nil || !other.Active {
-							continue
-						}
-
-						// Collision Layer mask check (disjoint layers do not collide)
-						if (body.LayerMask & other.LayerMask) == 0 {
-							continue
-						}
-
-						toi, normal := Sweep(body.Bounds, other.Bounds, body.Velocity.MulScalar(timeRemaining))
-						if toi < earliestCollision.Time {
-							earliestCollision.Hit = true
-							earliestCollision.Time = toi
-							earliestCollision.Normal = normal
-						}
-					}
-
-					// Resolve movement
-					if earliestCollision.Hit {
-						body.Bounds.X += body.Velocity.X * timeRemaining * earliestCollision.Time
-						body.Bounds.Y += body.Velocity.Y * timeRemaining * earliestCollision.Time
-
-						dotprod := body.Velocity.X*earliestCollision.Normal.X + body.Velocity.Y*earliestCollision.Normal.Y
-						body.Velocity.X -= dotprod * earliestCollision.Normal.X
-						body.Velocity.Y -= dotprod * earliestCollision.Normal.Y
-
-						timeRemaining *= (1.0 - earliestCollision.Time)
-					} else {
-						body.Bounds.X += body.Velocity.X * timeRemaining
-						body.Bounds.Y += body.Velocity.Y * timeRemaining
-						break
-					}
-				}
-
-				// Depenetration pass to resolve overlaps and prevent sticking to walls/ceilings
-				queryBuffer = grid.Query(body.Bounds, queryBuffer)
-				for _, otherHandle := range queryBuffer {
-					if otherHandle == body.Handle {
-						continue
-					}
-					other := bodies[otherHandle]
-					if other == nil || !other.Active {
-						continue
-					}
-					if (body.LayerMask & other.LayerMask) == 0 {
-						continue
-					}
-
-					if overlapping, normal, depth := Overlap(body.Bounds, other.Bounds); overlapping {
-						body.Bounds.X += normal.X * (depth + 0.01)
-						body.Bounds.Y += normal.Y * (depth + 0.01)
-
-						dot := body.Velocity.X*normal.X + body.Velocity.Y*normal.Y
-						if dot < 0 {
-							body.Velocity.X -= dot * normal.X
-							body.Velocity.Y -= dot * normal.Y
-						}
-					}
-				}
-			}
-
-			// Capture current state and push to main thread
-			var state *PhysicsState
-			select {
-			case state = <-ps.RecycleChan:
-				state.Reset()
-			default:
-				state = &PhysicsState{
-					Bodies: make([]BodyState, 0, len(bodies)),
-				}
-			}
-
-			for _, b := range bodies {
-				if b.Active {
-					state.Bodies = append(state.Bodies, BodyState{
-						Handle: b.Handle,
-						Entity: b.Entity,
-						Pos:    loommath.Vec2{X: b.Bounds.X, Y: b.Bounds.Y},
-						Size:   loommath.Vec2{X: b.Bounds.W, Y: b.Bounds.H},
-					})
-				}
-			}
-
-			select {
-			case ps.StateChan <- state:
-			default:
-				// If main thread is falling behind, drop or overwrite to prevent locking physics
-			}
+			ps.processCommands(w)
+			w.step(fixedDt)
+			ps.publish(w)
 		}
 	}
 }
 
-func processCommands(commands chan PhysicsCommand, bodies map[BodyHandle]*Body) {
+// publish hands the current body positions to the main thread. A snapshot it has
+// not picked up yet is replaced, so it always gets the newest one.
+func (ps *PhysicsSystem) publish(w *world) {
+	var state *PhysicsState
+	select {
+	case state = <-ps.StateChan:
+		state.Reset()
+	default:
+		select {
+		case state = <-ps.RecycleChan:
+			state.Reset()
+		default:
+			state = &PhysicsState{Bodies: make([]BodyState, 0, len(w.bodies))}
+		}
+	}
+
+	for _, b := range w.bodies {
+		state.Bodies = append(state.Bodies, BodyState{
+			Handle: b.Handle,
+			Entity: b.Entity,
+			Pos:    loommath.Vec2{X: b.Bounds.X, Y: b.Bounds.Y},
+			Size:   loommath.Vec2{X: b.Bounds.W, Y: b.Bounds.H},
+		})
+	}
+
+	// Never blocks: only this goroutine sends, and the slot was emptied above
+	ps.StateChan <- state
+}
+
+func (ps *PhysicsSystem) processCommands(w *world) {
 	for {
 		select {
-		case cmd := <-commands:
+		case cmd := <-ps.Commands:
 			switch cmd.Type {
 			case CmdAddBody:
-				bodies[cmd.Handle] = &Body{
+				w.add(&Body{
 					Handle:    cmd.Handle,
 					Entity:    cmd.Entity,
 					Bounds:    cmd.Bounds,
 					Velocity:  cmd.Velocity,
 					LayerMask: cmd.LayerMask,
 					Active:    true,
-				}
+				})
 			case CmdRemoveBody:
-				if b, ok := bodies[cmd.Handle]; ok {
-					b.Active = false
-					delete(bodies, cmd.Handle)
-				}
+				w.remove(cmd.Handle)
 			case CmdSetVelocity:
-				if b, ok := bodies[cmd.Handle]; ok {
+				if b, ok := w.byHandle[cmd.Handle]; ok {
 					b.Velocity = cmd.Velocity
 				}
 			case CmdSetPosition:
-				if b, ok := bodies[cmd.Handle]; ok {
+				if b, ok := w.byHandle[cmd.Handle]; ok {
 					b.Bounds.X = cmd.Bounds.X
 					b.Bounds.Y = cmd.Bounds.Y
 				}

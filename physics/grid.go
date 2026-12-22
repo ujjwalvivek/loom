@@ -8,7 +8,7 @@ import (
 
 type SpatialGrid struct {
 	cellSize float32
-	buckets  [2048][]BodyHandle
+	buckets  [2048][]BodyHandle // length must be a power of two, see hash
 }
 
 func NewSpatialGrid(cellSize float32) *SpatialGrid {
@@ -29,10 +29,7 @@ func (g *SpatialGrid) Clear() {
 
 func (g *SpatialGrid) hash(cellX, cellY int32) int {
 	h := (cellX * 73856093) ^ (cellY * 19349663)
-	if h < 0 {
-		h = -h
-	}
-	return int(h % 2048)
+	return int(h & (int32(len(g.buckets)) - 1))
 }
 
 func (g *SpatialGrid) Insert(body *Body) {
