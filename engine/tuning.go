@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	gogcStep, gogcMin, gogcMax             = 10, 10, 300 // percent
-	memLimitStep, memLimitMin, memLimitMax = 16, 16, 512 // MB
+	gogcStep     = 10 // percent
+	memLimitStep = 16 // MB
 )
 
 // tuneGC adjusts GOGC (F5 down, F6 up) and GOMEMLIMIT (F7 down, F8 up).
@@ -20,7 +20,7 @@ func tuneGC(ps *perf.PerfSystem, pressed func(glfw.Key) bool, stats perf.FrameSt
 		gogc += gogcStep
 	}
 	if gogc != stats.GOGCPercent {
-		ps.SetGCTuning(min(max(gogc, gogcMin), gogcMax), 0)
+		ps.SetGCTuning(min(max(gogc, perf.GOGCMin), perf.GOGCMax), 0)
 	}
 
 	limit := stats.GOMemLimitMB
@@ -32,7 +32,7 @@ func tuneGC(ps *perf.PerfSystem, pressed func(glfw.Key) bool, stats perf.FrameSt
 	}
 	if pressed(glfw.KeyF7) != pressed(glfw.KeyF8) {
 		// With no limit set the runtime reports a huge value, which clamps to the top of the range
-		limit = min(max(limit, memLimitMin), memLimitMax)
+		limit = min(max(limit, perf.MemLimitMin), perf.MemLimitMax)
 		ps.SetGCTuning(0, int64(limit)*1024*1024)
 	}
 }

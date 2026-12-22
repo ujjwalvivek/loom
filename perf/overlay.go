@@ -1,130 +1,171 @@
 package perf
 
 import (
+	"strconv"
+
 	loommath "github.com/ujjwalvivek/loom/math"
 )
 
 type OverlayRenderer interface {
 	Rect(pos, size loommath.Vec2, color loommath.Color)
-	Line(a, b loommath.Vec2, color loommath.Color, thickness float32)
-	Circle(pos loommath.Vec2, radius float32, color loommath.Color)
 }
 
-func RenderOverlay(r OverlayRenderer, stats FrameStats, frameTimes []float32, windowWidth, windowHeight float32) {
-	// 1. Draw main semi-transparent panel backing
-	panelPos := loommath.Vec2{X: 15, Y: 15}
-	panelSize := loommath.Vec2{X: 280, Y: 260}
-	r.Rect(panelPos, panelSize, loommath.Color{R: 0.05, G: 0.05, B: 0.08, A: 0.82})
+const (
+	panelW, panelH = 456, 424
+	panelPad       = 20
+	textScale      = 2
+	barW           = 3 // one graph bar per frame
+	plotH          = 100
+	keyW, keyH     = 60, 24
 
-	// Draw panel border
-	r.Line(panelPos, loommath.Vec2{X: panelPos.X + panelSize.X, Y: panelPos.Y}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 1.0}, 1.5)
-	r.Line(loommath.Vec2{X: panelPos.X + panelSize.X, Y: panelPos.Y}, loommath.Vec2{X: panelPos.X + panelSize.X, Y: panelPos.Y + panelSize.Y}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 1.0}, 1.5)
-	r.Line(loommath.Vec2{X: panelPos.X + panelSize.X, Y: panelPos.Y + panelSize.Y}, loommath.Vec2{X: panelPos.X, Y: panelPos.Y + panelSize.Y}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 1.0}, 1.5)
-	r.Line(loommath.Vec2{X: panelPos.X, Y: panelPos.Y + panelSize.Y}, panelPos, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 1.0}, 1.5)
+	// Range of the tuning sliders
+	GOGCMin, GOGCMax         = 10, 300 // percent
+	MemLimitMin, MemLimitMax = 16, 512 // MB
+)
 
-	// 2. Draw Frame Time Graph (rolling window plot)
-	graphPos := loommath.Vec2{X: 30, Y: 40}
-	graphSize := loommath.Vec2{X: 250, Y: 80}
-	
-	// Graph background
-	r.Rect(graphPos, graphSize, loommath.Color{R: 0.01, G: 0.01, B: 0.02, A: 0.9})
-	
-	// Target frame time markers (33.3ms for 30fps and 16.6ms for 60fps)
-	y60 := graphPos.Y + graphSize.Y - (16.6 / 33.3)*graphSize.Y
-	y30 := graphPos.Y
-	
-	r.Line(loommath.Vec2{X: graphPos.X, Y: y60}, loommath.Vec2{X: graphPos.X + graphSize.X, Y: y60}, loommath.Color{R: 0.1, G: 0.4, B: 0.1, A: 0.5}, 1.0)
-	r.Line(loommath.Vec2{X: graphPos.X, Y: y30}, loommath.Vec2{X: graphPos.X + graphSize.X, Y: y30}, loommath.Color{R: 0.4, G: 0.1, B: 0.1, A: 0.5}, 1.0)
+// Colors stay below the bloom threshold so the text is not blurred by post-FX.
+var (
+	colPanel  = loommath.ColorFromRGBA8(12, 14, 24, 240)
+	colBorder = loommath.ColorFromRGBA8(62, 68, 98, 255)
+	colWell   = loommath.ColorFromRGBA8(24, 28, 44, 255)
+	colText   = loommath.ColorFromRGBA8(212, 214, 222, 255)
+	colDim    = loommath.ColorFromRGBA8(134, 140, 168, 255)
+	colOK     = loommath.ColorFromRGBA8(72, 178, 136, 255)
+	colLate   = loommath.ColorFromRGBA8(236, 160, 48, 255)
+	colGC     = loommath.ColorFromRGBA8(240, 72, 110, 255)
+	colHeap   = loommath.ColorFromRGBA8(84, 152, 232, 255)
+)
 
-	// Plot frame times
-	if len(frameTimes) > 1 {
-		xStep := graphSize.X / float32(len(frameTimes))
-		for i := 0; i < len(frameTimes)-1; i++ {
-			x1 := graphPos.X + float32(i)*xStep
-			x2 := graphPos.X + float32(i+1)*xStep
+// RenderOverlay draws the performance panel. It sits a little below the top edge,
+// which most games use for their HUD, and does not allocate.
+func RenderOverlay(r OverlayRenderer, ps *PerfSystem, stats FrameStats, targetFPS int, windowWidth, windowHeight float32) {
+	x0, y0 := float32(16), windowHeight/6
+	left, right := x0+panelPad, x0+panelW-panelPad
 
-			// Clamp frame times to max graph range of 33.3ms for visual scaling
-			val1 := frameTimes[i]
-			if val1 > 33.3 {
-				val1 = 33.3
-			}
-			val2 := frameTimes[i+1]
-			if val2 > 33.3 {
-				val2 = 33.3
-			}
+	rect(r, x0, y0, panelW, panelH, colBorder)
+	rect(r, x0+1, y0+1, panelW-2, panelH-2, colPanel)
 
-			y1 := graphPos.Y + graphSize.Y - (val1/33.3)*graphSize.Y
-			y2 := graphPos.Y + graphSize.Y - (val2/33.3)*graphSize.Y
+	var scratch [32]byte
+	num := func(v float32, decimals int, unit string) []byte {
+		return append(strconv.AppendFloat(scratch[:0], float64(v), 'f', decimals, 32), unit...)
+	}
+	label := func(s string, y float32) { drawText(r, s, left, y, textScale, colDim) }
+	value := func(s []byte, y float32) { drawTextRight(r, s, right, y, textScale, colText) }
 
-			lineColor := loommath.Color{R: 0.2, G: 0.8, B: 0.2, A: 1.0}
-			if val1 > 16.6 {
-				// Spike warnings
-				lineColor = loommath.Color{R: 0.9, G: 0.6, B: 0.1, A: 1.0}
-			}
+	budget := 1000 / float32(targetFPS)
 
-			r.Line(loommath.Vec2{X: x1, Y: y1}, loommath.Vec2{X: x2, Y: y2}, lineColor, 1.2)
+	// Frame rate
+	y := y0 + panelPad
+	fpsColor := colOK
+	if isLate(stats.FrameTimeMs, budget) {
+		fpsColor = colLate
+	}
+	fps := num(stats.FPS, 0, "")
+	drawText(r, fps, left, y, 6, fpsColor)
+	drawText(r, "FPS", left+textWidth(len(fps), 6)+12, y+28, textScale, colDim)
+	drawText(r, "P50", right-150, y, textScale, colDim)
+	value(num(stats.P50Ms, 1, " MS"), y)
+	drawText(r, "P99", right-150, y+28, textScale, colDim)
+	value(num(stats.P99Ms, 1, " MS"), y+28)
 
-			// GC pause marker spikes (drawn as red vertical lines)
-			if i > 0 && stats.LastPauseMs > 0 && float32(i) == float32(len(frameTimes)-2) {
-				r.Line(
-					loommath.Vec2{X: x2, Y: graphPos.Y + graphSize.Y},
-					loommath.Vec2{X: x2, Y: graphPos.Y},
-					loommath.Color{R: 1.0, G: 0.1, B: 0.1, A: 0.8},
-					1.5,
-				)
-			}
+	// Frame time graph, oldest frame on the left. The dotted line is the target.
+	y += 64
+	label("FRAME TIME", y)
+	value(num(stats.FrameTimeMs, 1, " MS"), y)
+	y += 22
+	plotW := float32(len(ps.FrameTimes) * barW)
+	rect(r, left, y, plotW, plotH, colWell)
+	for i := range ps.FrameTimes {
+		frame := (ps.idx + i) % len(ps.FrameTimes)
+		ms := ps.FrameTimes[frame]
+		x := left + float32(i*barW)
+		h := min(ms/(2*budget), 1) * plotH
+		color := colOK
+		if isLate(ms, budget) {
+			color = colLate
+		}
+		rect(r, x, y+plotH-h, barW, h, color)
+		if ps.gcFrames[frame] {
+			rect(r, x, y, barW, plotH, colGC)
 		}
 	}
-
-	// 3. Draw Telemetry Text Values (represented as mini-bars/sliders)
-	// Heap Memory indicator bar (Max limit 512MB)
-	memLvl := stats.HeapAllocMB / 512.0
-	if memLvl > 1.0 {
-		memLvl = 1.0
+	for x := float32(0); x < plotW; x += 8 {
+		rect(r, left+x, y+plotH/2-1, 4, 2, colText)
 	}
-	drawBar(r, loommath.Vec2{X: 30, Y: 135}, memLvl, loommath.Color{R: 0.2, G: 0.6, B: 0.9, A: 1.0})
+	drawTextRight(r, num(2*budget, 1, ""), right, y, textScale, colDim)
+	drawTextRight(r, num(budget, 1, ""), right, y+plotH/2-7, textScale, colText)
+	drawTextRight(r, "0", right, y+plotH-14, textScale, colDim)
 
-	// 4. Interactive dynamic tuning sliders
-	// GOGC Slider (Range 10 to 300)
-	gogcVal := float32(stats.GOGCPercent-10) / 290.0
-	if gogcVal < 0 {
-		gogcVal = 0
-	} else if gogcVal > 1 {
-		gogcVal = 1
-	}
-	drawSlider(r, loommath.Vec2{X: 30, Y: 175}, gogcVal, loommath.Color{R: 0.9, G: 0.7, B: 0.1, A: 1.0})
+	y += plotH + 12
+	rect(r, left, y, barW, 14, colGC)
+	drawText(r, "LAST GC PAUSE", left+12, y, textScale, colDim)
+	value(num(stats.LastPauseMs, 2, " MS"), y)
 
-	// GOMEMLIMIT Slider (Range 16MB to 512MB)
-	limitVal := (stats.GOMemLimitMB - 16.0) / 496.0
-	if limitVal < 0 {
-		limitVal = 0
-	} else if limitVal > 1 {
-		limitVal = 1
+	y += 26
+	rect(r, left, y, right-left, 1, colBorder)
+
+	// Heap in use, as a share of the memory limit when there is one
+	y += 14
+	hasLimit := stats.GOMemLimitMB < 1<<30
+	heapMax := float32(MemLimitMax)
+	label("HEAP", y)
+	heap := num(stats.HeapAllocMB, 1, " MB")
+	if hasLimit {
+		heapMax = stats.GOMemLimitMB
+		heap = num(stats.HeapAllocMB, 1, " / ")
+		heap = strconv.AppendFloat(heap, float64(stats.GOMemLimitMB), 'f', 0, 32)
+		heap = append(heap, " MB"...)
 	}
-	drawSlider(r, loommath.Vec2{X: 30, Y: 215}, limitVal, loommath.Color{R: 0.8, G: 0.2, B: 0.2, A: 1.0})
+	value(heap, y)
+	rect(r, left, y+20, right-left, 8, colWell)
+	rect(r, left, y+20, clamp01(stats.HeapAllocMB/heapMax)*(right-left), 8, colHeap)
+
+	// Tuning sliders, with the keys that move them
+	y += 46
+	label("GOGC", y)
+	if stats.GOGCPercent < 0 {
+		value(append(scratch[:0], "OFF"...), y)
+	} else {
+		value(num(float32(stats.GOGCPercent), 0, "%"), y)
+	}
+	drawSlider(r, left, right, y+20, "F5 -", "F6 +", float32(stats.GOGCPercent-GOGCMin)/(GOGCMax-GOGCMin))
+
+	y += 60
+	label("GOMEMLIMIT", y)
+	if hasLimit {
+		value(num(stats.GOMemLimitMB, 0, " MB"), y)
+	} else {
+		value(append(scratch[:0], "NONE"...), y)
+	}
+	drawSlider(r, left, right, y+20, "F7 -", "F8 +", (stats.GOMemLimitMB-MemLimitMin)/(MemLimitMax-MemLimitMin))
 }
 
-func drawBar(r OverlayRenderer, pos loommath.Vec2, fill float32, color loommath.Color) {
-	// Draw border
-	r.Rect(pos, loommath.Vec2{X: 250, Y: 14}, loommath.Color{R: 0.1, G: 0.1, B: 0.15, A: 1.0})
-	// Draw fill
-	if fill > 0 {
-		r.Rect(pos, loommath.Vec2{X: 250 * fill, Y: 14}, color)
-	}
-	
-	// Frame border outline
-	r.Line(pos, loommath.Vec2{X: pos.X + 250, Y: pos.Y}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 0.5}, 1.0)
-	r.Line(loommath.Vec2{X: pos.X + 250, Y: pos.Y}, loommath.Vec2{X: pos.X + 250, Y: pos.Y + 14}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 0.5}, 1.0)
-	r.Line(loommath.Vec2{X: pos.X + 250, Y: pos.Y + 14}, loommath.Vec2{X: pos.X, Y: pos.Y + 14}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 0.5}, 1.0)
-	r.Line(loommath.Vec2{X: pos.X, Y: pos.Y + 14}, pos, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 0.5}, 1.0)
+func drawSlider(r OverlayRenderer, left, right, y float32, downKey, upKey string, val float32) {
+	drawKey(r, left, y, downKey)
+	drawKey(r, right-keyW, y, upKey)
+
+	trackL, trackR := left+keyW+14, right-keyW-14
+	x := trackL + clamp01(val)*(trackR-trackL)
+	rect(r, trackL, y+keyH/2-2, trackR-trackL, 4, colWell)
+	rect(r, trackL, y+keyH/2-2, x-trackL, 4, colDim)
+	rect(r, x-4, y+2, 8, keyH-4, colText)
 }
 
-func drawSlider(r OverlayRenderer, pos loommath.Vec2, val float32, color loommath.Color) {
-	// Draw slider guide track line
-	trackY := pos.Y + 7
-	r.Line(loommath.Vec2{X: pos.X, Y: trackY}, loommath.Vec2{X: pos.X + 250, Y: trackY}, loommath.Color{R: 0.2, G: 0.2, B: 0.3, A: 1.0}, 2.0)
-	
-	// Draw slider sliding knob circle
-	knobX := pos.X + val*250
-	r.Circle(loommath.Vec2{X: knobX, Y: trackY}, 6.0, color)
+func drawKey(r OverlayRenderer, x, y float32, key string) {
+	rect(r, x, y, keyW, keyH, colBorder)
+	rect(r, x+1, y+1, keyW-2, keyH-4, colWell)
+	drawText(r, key, x+(keyW-textWidth(len(key), textScale))/2, y+4, textScale, colText)
+}
+
+// isLate allows for timer jitter, so a steady frame rate does not flicker between colors.
+func isLate(ms, budget float32) bool {
+	return ms > budget*1.1
+}
+
+func clamp01(v float32) float32 {
+	return min(max(v, 0), 1)
+}
+
+func rect(r OverlayRenderer, x, y, w, h float32, color loommath.Color) {
+	r.Rect(loommath.Vec2{X: x, Y: y}, loommath.Vec2{X: w, Y: h}, color)
 }

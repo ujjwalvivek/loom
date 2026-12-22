@@ -22,23 +22,24 @@ type PerfSystem struct {
 	idx        int
 	count      int
 	GCTel      *GCTelemetry
+	gcFrames   []bool // Frames of the window in which a GC cycle completed
 }
 
 func NewPerfSystem() *PerfSystem {
 	return &PerfSystem{
 		FrameTimes: make([]float32, 120), // Rolling window of 120 frames
 		GCTel:      NewGCTelemetry(),
+		gcFrames:   make([]bool, 120),
 	}
 }
 
 func (ps *PerfSystem) AddFrame(duration float32) {
 	ps.FrameTimes[ps.idx] = duration * 1000.0 // convert to milliseconds
+	ps.gcFrames[ps.idx] = ps.GCTel.Update()
 	ps.idx = (ps.idx + 1) % len(ps.FrameTimes)
 	if ps.count < len(ps.FrameTimes) {
 		ps.count++
 	}
-
-	ps.GCTel.Update()
 }
 
 func (ps *PerfSystem) GetStats() FrameStats {

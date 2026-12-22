@@ -25,7 +25,7 @@ func NewGCTelemetry() *GCTelemetry {
 
 // Update polls Go runtime metrics. Returns true if a new GC cycle completed.
 func (gt *GCTelemetry) Update() bool {
-	const cycleMetric = "/gc/cycles:completed:count"
+	const cycleMetric = "/gc/cycles/total:gc-cycles"
 	samples := make([]metrics.Sample, 1)
 	samples[0].Name = cycleMetric
 
