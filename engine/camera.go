@@ -1,4 +1,4 @@
-package renderer
+package engine
 
 import (
 	"math"
@@ -52,6 +52,14 @@ func (c *Camera) Update(dt float32) {
 	} else {
 		c.shakeX = 0
 		c.shakeY = 0
+	}
+}
+
+// TopLeft returns the world position at the top left corner of a screen of this size.
+func (c *Camera) TopLeft(viewportWidth, viewportHeight float32) loommath.Vec2 {
+	return loommath.Vec2{
+		X: c.Pos.X - viewportWidth/c.Zoom/2 + c.shakeX,
+		Y: c.Pos.Y - viewportHeight/c.Zoom/2 + c.shakeY,
 	}
 }
 

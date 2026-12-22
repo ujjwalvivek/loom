@@ -1,6 +1,6 @@
 //go:build !windows
 
-package termrenderer
+package term
 
 import (
 	"bytes"
@@ -26,14 +26,14 @@ const (
 	kittyModCtrl    = 4
 )
 
-// NewTermInput sets the terminal to raw mode and starts the input polling loop.
-func NewTermInput() *TermInput {
+// newKeyboard sets the terminal to raw mode and starts the input polling loop.
+func newKeyboard() (*keyboard, error) {
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
-	ti := &TermInput{
+	ti := &keyboard{
 		oldState:       oldState,
 		lastSeen:       make(map[input.Key]time.Time),
 		pressed:        make(map[input.Key]bool),
@@ -47,16 +47,16 @@ func NewTermInput() *TermInput {
 
 	go ti.poll()
 
-	return ti
+	return ti, nil
 }
 
 // Shutdown restores the terminal state.
-func (ti *TermInput) Shutdown() {
+func (ti *keyboard) Shutdown() {
 	os.Stdout.WriteString(keyboardOff)
 	term.Restore(int(os.Stdin.Fd()), ti.oldState)
 }
 
-func (ti *TermInput) poll() {
+func (ti *keyboard) poll() {
 	buf := make([]byte, 32)
 	for {
 		n, err := os.Stdin.Read(buf)
@@ -72,7 +72,7 @@ func (ti *TermInput) poll() {
 }
 
 // feed decodes raw terminal input. Call it with mu held.
-func (ti *TermInput) feed(data []byte) {
+func (ti *keyboard) feed(data []byte) {
 	if len(ti.partial) > 0 {
 		data = append(ti.partial, data...)
 		ti.partial = nil
@@ -99,7 +99,7 @@ func (ti *TermInput) feed(data []byte) {
 }
 
 // sequence handles one complete escape sequence, ignoring those that are not keys.
-func (ti *TermInput) sequence(params string, final byte) {
+func (ti *keyboard) sequence(params string, final byte) {
 	switch final {
 	case 'O': // Focus lost
 		clear(ti.held)
@@ -155,7 +155,7 @@ func (ti *TermInput) sequence(params string, final byte) {
 }
 
 // seen registers a key on a terminal that only reports presses and auto-repeat.
-func (ti *TermInput) seen(key input.Key) {
+func (ti *keyboard) seen(key input.Key) {
 	if key == 0 {
 		return
 	}
@@ -199,7 +199,7 @@ func kittyKey(code int) input.Key {
 }
 
 // KeyDown returns true if the key is currently held down.
-func (ti *TermInput) KeyDown(key input.Key) bool {
+func (ti *keyboard) KeyDown(key input.Key) bool {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
 	if ti.kitty {

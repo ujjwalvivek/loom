@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/audio"
 	"github.com/ujjwalvivek/loom/ecs"
 	loommath "github.com/ujjwalvivek/loom/math"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestRestartLeavesNothingBehind(t *testing.T) {
-	ctx := &Context{
+	ctx := &engine.Context{
 		Physics: physics.NewPhysicsSystem(),
 		Audio:   &audio.AudioSystem{},
 		ECS:     ecs.NewWorld(),

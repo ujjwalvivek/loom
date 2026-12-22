@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/ecs"
 	"github.com/ujjwalvivek/loom/math"
 	"github.com/ujjwalvivek/loom/physics"
@@ -30,7 +31,7 @@ type Goomba struct {
 	Velocity     math.Vec2
 }
 
-func SpawnPlayer(ctx *Context, pos math.Vec2) *Player {
+func SpawnPlayer(ctx *engine.Context, pos math.Vec2) *Player {
 	e := ctx.ECS.NewEntity()
 	
 	// Set initial values
@@ -58,7 +59,7 @@ func SpawnPlayer(ctx *Context, pos math.Vec2) *Player {
 	return p
 }
 
-func SpawnGoomba(ctx *Context, pos math.Vec2) *Goomba {
+func SpawnGoomba(ctx *engine.Context, pos math.Vec2) *Goomba {
 	e := ctx.ECS.NewEntity()
 	
 	g := &Goomba{
@@ -99,7 +100,7 @@ func nearestSolid(bodies []physics.BodyState, x float32) (nearest physics.BodySt
 }
 
 // UpdateEntities ticks physics, custom logic, and query collisions for player and enemies
-func UpdateEntities(ctx *Context, lvl *Level, player *Player, goombas []*Goomba, dt float32) []*Goomba {
+func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*Goomba, dt float32) []*Goomba {
 	// 1. Get player position from ECS (copied from physics thread outputs)
 	posVal := ctx.ECS.Get(player.Entity, ecs.TypePosition)
 	var playerPos math.Vec2

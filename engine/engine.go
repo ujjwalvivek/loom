@@ -1,21 +1,31 @@
+// Package engine is the part of loom that every game shares, whether it runs in a
+// window or a terminal. Start a game with window.Run or term.Run.
 package engine
 
 import (
-	"log"
-	"runtime"
 	"runtime/debug"
+	"time"
 
-	"github.com/go-gl/gl/v3.3-core/gl"
-	"github.com/go-gl/glfw/v3.3/glfw"
 	"github.com/ujjwalvivek/loom/input"
 	"github.com/ujjwalvivek/loom/loop"
-	"github.com/ujjwalvivek/loom/perf"
+	loommath "github.com/ujjwalvivek/loom/math"
 )
 
-func Run(initialScene Scene, config Config) {
-	// Lock main thread for GLFW and OpenGL context (mandatory)
-	runtime.LockOSThread()
+// FrontEnd puts a game in front of a player. Besides these methods it provides the
+// context's Canvas.
+type FrontEnd interface {
+	// Poll passes on the input that arrived since the last frame. It returns false
+	// when the player wants to quit.
+	Poll(is *input.InputSystem) bool
+	// Begin prepares the canvas for a new frame.
+	Begin()
+	// Present shows the finished frame.
+	Present(ctx *Context)
+}
 
+// RunWith runs a game on a front end until the player quits or no scene is left.
+// Games call window.Run or term.Run instead.
+func RunWith(ctx *Context, frontEnd FrontEnd, initialScene Scene, config Config) {
 	// Configure initial dynamic GC parameters
 	if config.GC.GOGC > 0 {
 		debug.SetGCPercent(config.GC.GOGC)
@@ -24,50 +34,9 @@ func Run(initialScene Scene, config Config) {
 		debug.SetMemoryLimit(config.GC.GoMemLimit * 1024 * 1024) // MB to Bytes
 	}
 
-	// Initialize GLFW
-	if err := glfw.Init(); err != nil {
-		log.Fatalln("Failed to initialize GLFW:", err)
-	}
-	defer glfw.Terminate()
-
-	// Window Hints (OpenGL 3.3 Core Profile)
-	glfw.WindowHint(glfw.Resizable, glfw.False)
-	glfw.WindowHint(glfw.ContextVersionMajor, 3)
-	glfw.WindowHint(glfw.ContextVersionMinor, 3)
-	glfw.WindowHint(glfw.OpenGLProfile, glfw.OpenGLCoreProfile)
-	glfw.WindowHint(glfw.OpenGLForwardCompatible, glfw.True)
-
-	// Create GLFW Window
-	window, err := glfw.CreateWindow(config.Width, config.Height, config.Title, nil, nil)
-	if err != nil {
-		log.Fatalln("Failed to create GLFW window:", err)
-	}
-	defer window.Destroy()
-	
-	if len(config.Icon) > 0 {
-		window.SetIcon(config.Icon)
-	}
-	
-	window.MakeContextCurrent()
-
-	// Initialize OpenGL bindings
-	if err := gl.Init(); err != nil {
-		log.Fatalln("Failed to initialize OpenGL bindings:", err)
-	}
-
-	// Enable alpha blending for transparent sprites
-	gl.Enable(gl.BLEND)
-	gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-
-	// Disable VSync, frames are paced to TargetFPS by Loop.Wait
-	glfw.SwapInterval(0)
-
-	// Initialize input system
 	inputSys := input.NewInputSystem()
-	listen(window, inputSys)
-
-	// Initialize context
-	ctx := NewContext(int32(config.Width), int32(config.Height))
+	ctx.Input = inputSys.Snapshot()
+	ctx.Camera.Pos = loommath.Vec2{X: float32(config.Width) / 2, Y: float32(config.Height) / 2}
 
 	// Start physics thread goroutine (180 Hz target rate for low-latency platforming)
 	physicsClose := make(chan struct{})
@@ -77,17 +46,12 @@ func Run(initialScene Scene, config Config) {
 	// Load initial scene
 	ctx.Scene.Push(initialScene)
 
-	// Timing loop
 	frames := loop.New(config.TargetFPS)
 	frames.Reset()
+	start := time.Now()
 
-	showOverlay := config.GC.PauseAnnotations
-	
 	// Main execution loop
-	for !window.ShouldClose() {
-		// Poll window events (must occur on the main thread)
-		glfw.PollEvents()
-
+	for frontEnd.Poll(inputSys) {
 		// Pick up the latest physics snapshot
 		ctx.Physics.Sync()
 
@@ -95,20 +59,9 @@ func Run(initialScene Scene, config Config) {
 		inputSys.UpdateActions()
 		ctx.Input = inputSys.Snapshot()
 
-		// F3 key toggles performance stats overlay panel
-		if ctx.Input.KeyPressed(input.KeyF3) {
-			showOverlay = !showOverlay
-		}
-
-		// Dynamic GC parameter tuning, only while the overlay is on screen
-		var stats perf.FrameStats
-		if showOverlay {
-			stats = ctx.Perf.GetStats()
-			tuneGC(ctx.Perf, ctx.Input.KeyPressed, stats)
-		}
-
 		// Advance timer
 		_, dt, _ := frames.Tick()
+		ctx.Time = time.Since(start).Seconds()
 		ctx.Perf.AddFrame(dt)
 
 		// Update active scene
@@ -116,24 +69,12 @@ func Run(initialScene Scene, config Config) {
 		if currentScene == nil {
 			break
 		}
-		
-		// Update rendering system (camera tick, etc.)
-		ctx.Draw.Update(dt)
-
+		ctx.Camera.Update(dt)
 		currentScene.Update(ctx, dt)
 
-		// Render scene wrapped in Post-FX pass
-		ctx.Draw.Begin()
+		frontEnd.Begin()
 		currentScene.Render(ctx)
-
-		if showOverlay {
-			perf.RenderOverlay(ctx.Draw, ctx.Perf, stats, frames.TargetFPS, float32(config.Width), float32(config.Height))
-		}
-
-		ctx.Draw.End(float32(glfw.GetTime()))
-
-		// Present
-		window.SwapBuffers()
+		frontEnd.Present(ctx)
 
 		// Transition transient input states
 		inputSys.PostUpdate()

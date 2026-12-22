@@ -14,12 +14,26 @@ Physics and audio each run in their own goroutine. The main loop handles input, 
 
 ## What Works Today
 
-* **A window or a terminal.** The Mario demo comes as an OpenGL build and as a truecolor terminal build. Both use the same physics, audio, and ECS packages.
+* **A window or a terminal.** Write a scene once and start it with `window.Run` or `term.Run`. It draws with the same calls in both, and the terminal scales it to its columns.
 * **A terminal build with no C in it.** With `CGO_ENABLED=0` it needs only Go to build, on Windows too, and gives one static binary that runs on a bare Linux server, so you can play it over SSH. On Linux that build has no sound.
 * **Physics and audio on their own goroutines.** Go's race detector runs in CI.
 * **A live look at Go's runtime.** Press `F3` in the window build to see frame times, GC marks, and the heap, and to change `GOGC` and `GOMEMLIMIT` while you play. The engine allocates nothing per frame itself.
 
-Not there yet: sprite sheets, a text API for games, gamepads, and one shared game for both front ends. For now the demo exists twice, once per build.
+```go
+func (g *Game) Render(ctx *engine.Context) {
+	ctx.Draw.Clear(sky)
+	ctx.Draw.Rect(g.pos, size, color)
+	ctx.Draw.SetUISpace(true)
+	ctx.Draw.Text("SCORE 120", math.Vec2{X: 16, Y: 16}, 14, white)
+}
+
+func main() {
+	window.Run(&Game{}, engine.Config{Width: 640, Height: 360, Title: "My game"})
+	// or, from a program that never imports window: term.Run(&Game{}, ...)
+}
+```
+
+Not there yet: sprite sheets and gamepads. The Mario demo also still exists twice, once per build.
 
 ## Engine Architecture & Features
 
@@ -52,7 +66,10 @@ Physics runs at 180 Hz and copies its state into a snapshot after every tick. Th
 
 The engine is broken down into small, focused modules under the root directory:
 
-* **`renderer/`**: An OpenGL 3.3 batch renderer. It batches sprites, textured shapes, and solids into a single draw call where possible. It also includes an orthographic camera that supports target tracking, screen shake, and smooth zooming. Bloom, vignette, film grain, and color grading are settings on `ctx.Draw.PostFX`, and `renderer.NoPostFX` turns them off.
+* **`engine/`**: What every game shares: scenes, the context, the camera, the main loop, and the `Canvas` that scenes draw on. It has no C dependencies.
+* **`window/`**: Runs a game in a GLFW window, with the `F3` panel.
+* **`term/`**: Runs a game in a truecolor terminal. Half-block cells give two pixels per character, and only the cells that changed are written.
+* **`renderer/`**: An OpenGL 3.3 batch renderer, the canvas of a window. It batches sprites, textured shapes, and solids into a single draw call where possible. Textures, sprites, and post effects only exist here, so reach them with `window.Renderer(ctx)`. Bloom, vignette, film grain, and color grading are settings on its `PostFX`, and `renderer.NoPostFX` turns them off.
 * **`physics/`**: An AABB swept-collision physics system. It uses a **multi-pass sliding solver** (up to 4 passes per tick). When a player jumps or runs into a wall, it slides their velocity vector smoothly along the surface rather than stopping them dead in their tracks, making it ideal for snappy platformer movement.
 * **`audio/`**: A retro-themed procedural audio system. It features a chiptune synthesizer supporting square, triangle, sawtooth, sine, and noise generators. Sound effects utilize custom ADSR envelopes, and background music is driven by a programmable step sequencer. Without a sound device, games run in silence.
 * **`ecs/`**: A lightweight Entity Component System (ECS) with six built-in component types, including positions, velocities, and physics bodies. It can run systems in parallel batches (`World.RunSystems`), but the main loop does not call it for you.
@@ -60,7 +77,7 @@ The engine is broken down into small, focused modules under the root directory:
 * **`loop/`**: Frame timing and pacing, shared by both builds.
 * **`math/`**: Standard 2D vector and rectangle math structures, plus a linear feedback shift register (LFSR) for retro noise generation.
 * **`perf/`**: Frame and GC measurements, and the `F3` panel that shows them.
-* **`termrenderer/`**: A truecolor terminal renderer. It draws rectangles, circles, and text into half-block cells, which gives two pixels per character, and only writes the cells that changed.
+* **`font/`**: The 5x7 pixel font behind `Text` and the `F3` panel.
 
 ### Garbage Collection Telemetry
 

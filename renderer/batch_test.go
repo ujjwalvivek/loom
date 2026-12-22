@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/ujjwalvivek/loom/engine"
 	loommath "github.com/ujjwalvivek/loom/math"
 )
 
@@ -50,3 +51,5 @@ func TestLineRunsFromAToB(t *testing.T) {
 		}
 	}
 }
+
+var _ engine.Canvas = (*RenderSystem)(nil)

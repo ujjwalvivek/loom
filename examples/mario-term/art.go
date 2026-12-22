@@ -4,10 +4,15 @@ import (
 	"math"
 
 	loommath "github.com/ujjwalvivek/loom/math"
-	"github.com/ujjwalvivek/loom/termrenderer"
+	"github.com/ujjwalvivek/loom/engine"
 )
 
-func DrawTriangle(ctx *termrenderer.TermRenderer, x, y, width, height float32, color loommath.Color) {
+// The art here is drawn pixel for pixel: one unit is one pixel, half a character high.
+func pixel(ctx engine.Canvas, x, y int, color loommath.Color) {
+	ctx.Rect(loommath.Vec2{X: float32(x), Y: float32(y)}, loommath.Vec2{X: 1, Y: 1}, color)
+}
+
+func DrawTriangle(ctx engine.Canvas, x, y, width, height float32, color loommath.Color) {
 	layers := int(height / 4)
 	if layers <= 0 { return }
 	for i := 0; i < layers; i++ {
@@ -16,7 +21,7 @@ func DrawTriangle(ctx *termrenderer.TermRenderer, x, y, width, height float32, c
 	}
 }
 
-func DrawBackground(ctx *termrenderer.TermRenderer, camX, scale float32) {
+func DrawBackground(ctx engine.Canvas, camX, scale float32) {
 	// A beautiful premium retro sky gradient, darkened to look rich and not blinding
 	for i := 0; i < 40; i++ {
 		ratio := float32(i) / 40.0
@@ -26,8 +31,8 @@ func DrawBackground(ctx *termrenderer.TermRenderer, camX, scale float32) {
 		ctx.Rect(loommath.Vec2{X: 0, Y: float32(i*2)}, loommath.Vec2{X: 120, Y: 2}, loommath.Color{R: r, G: g, B: b, A: 1})
 	}
 
-	// Soft semi-transparent clouds that blend smoothly with the sky
-	cloudWhite := loommath.Color{R: 0.95, G: 0.98, B: 1.0, A: 0.7}
+	// Soft clouds
+	cloudWhite := loommath.Color{R: 0.95, G: 0.98, B: 1.0, A: 1.0}
 	p3 := camX * 0.3
 	startCol3 := int(p3 / (300 / scale))
 	for i := startCol3 - 1; i < startCol3+5; i++ {
@@ -40,7 +45,7 @@ func DrawBackground(ctx *termrenderer.TermRenderer, camX, scale float32) {
 	}
 }
 
-func DrawGroundBlock(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
+func DrawGroundBlock(ctx engine.Canvas, pos loommath.Vec2) {
 	// Warm Nes-styled terracotta ground colors
 	base := loommath.Color{R: 0.80, G: 0.38, B: 0.22, A: 1.0}
 	dark := loommath.Color{R: 0.48, G: 0.18, B: 0.08, A: 1.0}
@@ -73,12 +78,12 @@ func DrawGroundBlock(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
 			case 'D':
 				c = dark
 			}
-			ctx.SetPixel(baseX+x, baseY+y, c)
+			pixel(ctx, baseX+x, baseY+y, c)
 		}
 	}
 }
 
-func DrawMario(ctx *termrenderer.TermRenderer, pos loommath.Vec2, velocity loommath.Vec2, facingLeft bool, walkCycle bool) {
+func DrawMario(ctx engine.Canvas, pos loommath.Vec2, velocity loommath.Vec2, facingLeft bool, walkCycle bool) {
 	// Premium Vermilion Red, Cobalt Blue, Peach Skin, and Golden NES tones
 	red := loommath.Color{R: 0.92, G: 0.16, B: 0.08, A: 1.0}
 	blue := loommath.Color{R: 0.0, G: 0.35, B: 0.82, A: 1.0}
@@ -136,12 +141,12 @@ func DrawMario(ctx *termrenderer.TermRenderer, pos loommath.Vec2, velocity loomm
 			default:
 				continue // transparent sky
 			}
-			ctx.SetPixel(baseX+x, baseY+y, c)
+			pixel(ctx, baseX+x, baseY+y, c)
 		}
 	}
 }
 
-func DrawGoomba(ctx *termrenderer.TermRenderer, pos loommath.Vec2, alive bool, walkCycle bool) {
+func DrawGoomba(ctx engine.Canvas, pos loommath.Vec2, alive bool, walkCycle bool) {
 	brown := loommath.Color{R: 0.65, G: 0.30, B: 0.10, A: 1.0}
 	dark := loommath.Color{R: 0.35, G: 0.15, B: 0.05, A: 1.0}
 	skin := loommath.Color{R: 0.96, G: 0.75, B: 0.58, A: 1.0}
@@ -183,7 +188,7 @@ func DrawGoomba(ctx *termrenderer.TermRenderer, pos loommath.Vec2, alive bool, w
 	drawGoombaGrid(ctx, baseX, baseY, grid, brown, dark, skin, black)
 }
 
-func drawGoombaGrid(ctx *termrenderer.TermRenderer, baseX, baseY int, grid [6]string, brown, dark, skin, black loommath.Color) {
+func drawGoombaGrid(ctx engine.Canvas, baseX, baseY int, grid [6]string, brown, dark, skin, black loommath.Color) {
 	for y := 0; y < 6; y++ {
 		row := grid[y]
 		for x := 0; x < 6; x++ {
@@ -201,12 +206,12 @@ func drawGoombaGrid(ctx *termrenderer.TermRenderer, baseX, baseY int, grid [6]st
 			default:
 				continue
 			}
-			ctx.SetPixel(baseX+x, baseY+y, c)
+			pixel(ctx, baseX+x, baseY+y, c)
 		}
 	}
 }
 
-func DrawBrick(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
+func DrawBrick(ctx engine.Canvas, pos loommath.Vec2) {
 	orange := loommath.Color{R: 0.78, G: 0.32, B: 0.12, A: 1.0}
 	dark := loommath.Color{R: 0.38, G: 0.12, B: 0.05, A: 1.0}
 	light := loommath.Color{R: 0.90, G: 0.55, B: 0.35, A: 1.0}
@@ -238,12 +243,12 @@ func DrawBrick(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
 			case 'D':
 				c = dark
 			}
-			ctx.SetPixel(baseX+x, baseY+y, c)
+			pixel(ctx, baseX+x, baseY+y, c)
 		}
 	}
 }
 
-func DrawQuestionBlock(ctx *termrenderer.TermRenderer, pos loommath.Vec2, empty bool, timer float32) {
+func DrawQuestionBlock(ctx engine.Canvas, pos loommath.Vec2, empty bool, timer float32) {
 	baseX := int(math.Round(float64(pos.X)))
 	baseY := int(math.Round(float64(pos.Y)))
 
@@ -272,7 +277,7 @@ func DrawQuestionBlock(ctx *termrenderer.TermRenderer, pos loommath.Vec2, empty 
 				case 'K':
 					c = dark // rivets
 				}
-				ctx.SetPixel(baseX+x, baseY+y, c)
+				pixel(ctx, baseX+x, baseY+y, c)
 			}
 		}
 		return
@@ -307,12 +312,12 @@ func DrawQuestionBlock(ctx *termrenderer.TermRenderer, pos loommath.Vec2, empty 
 			case 'Q':
 				c = qColor
 			}
-			ctx.SetPixel(baseX+x, baseY+y, c)
+			pixel(ctx, baseX+x, baseY+y, c)
 		}
 	}
 }
 
-func DrawPipe(ctx *termrenderer.TermRenderer, pos loommath.Vec2, width, height float32) {
+func DrawPipe(ctx engine.Canvas, pos loommath.Vec2, width, height float32) {
 	pipeColor := loommath.Color{R: 0.0, G: 0.68, B: 0.08, A: 1.0}
 	highlight1 := loommath.Color{R: 0.35, G: 0.85, B: 0.22, A: 1.0}
 	highlight2 := loommath.Color{R: 0.65, G: 0.95, B: 0.45, A: 1.0}
@@ -348,7 +353,7 @@ func DrawPipe(ctx *termrenderer.TermRenderer, pos loommath.Vec2, width, height f
 	drawRect(1, 0, float32(ow) - 2, 1, black)
 }
 
-func DrawCoin(ctx *termrenderer.TermRenderer, pos loommath.Vec2, timer float32) {
+func DrawCoin(ctx engine.Canvas, pos loommath.Vec2, timer float32) {
 	spin := float32(math.Abs(math.Sin(float64(timer)*4.0)))
 	width := 24.0 * spin
 	if width < 4 { width = 4 }
@@ -370,7 +375,7 @@ func DrawCoin(ctx *termrenderer.TermRenderer, pos loommath.Vec2, timer float32) 
 	}
 }
 
-func DrawFlag(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
+func DrawFlag(ctx engine.Canvas, pos loommath.Vec2) {
 	baseX := int(math.Round(float64(pos.X)))
 	baseY := int(math.Round(float64(pos.Y)))
 
@@ -401,12 +406,12 @@ func DrawFlag(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
 			default:
 				continue
 			}
-			ctx.SetPixel(baseX+x, baseY+y, c)
+			pixel(ctx, baseX+x, baseY+y, c)
 		}
 	}
 }
 
-func DrawFlagpole(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
+func DrawFlagpole(ctx engine.Canvas, pos loommath.Vec2) {
 	baseX := int(math.Round(float64(pos.X)))
 	baseY := int(math.Round(float64(pos.Y)))
 
@@ -417,16 +422,16 @@ func DrawFlagpole(ctx *termrenderer.TermRenderer, pos loommath.Vec2) {
 
 	// Centered in the 8-pixel grid block
 	for y := 0; y < 8; y++ {
-		ctx.SetPixel(baseX+3, baseY+y, poleColor)
-		ctx.SetPixel(baseX+4, baseY+y, shadowColor)
+		pixel(ctx, baseX+3, baseY+y, poleColor)
+		pixel(ctx, baseX+4, baseY+y, shadowColor)
 	}
 }
 
-func DrawPixelText(ctx *termrenderer.TermRenderer, text string, baseX, baseY int, color loommath.Color) {
+func DrawPixelText(ctx engine.Canvas, text string, baseX, baseY int, color loommath.Color) {
 	DrawPixelTextScale(ctx, text, baseX, baseY, 1, color)
 }
 
-func DrawPixelTextScale(ctx *termrenderer.TermRenderer, text string, baseX, baseY int, scale int, color loommath.Color) {
+func DrawPixelTextScale(ctx engine.Canvas, text string, baseX, baseY int, scale int, color loommath.Color) {
 	for idx, char := range text {
 		glyph, ok := Font[char]
 		if !ok {
@@ -439,11 +444,11 @@ func DrawPixelTextScale(ctx *termrenderer.TermRenderer, text string, baseX, base
 			for gx := 0; gx < 5; gx++ {
 				if gx < len(row) && row[gx] == '*' {
 					if scale == 1 {
-						ctx.SetPixel(bx+gx, baseY+gy, color)
+						pixel(ctx, bx+gx, baseY+gy, color)
 					} else {
 						for sy := 0; sy < scale; sy++ {
 							for sx := 0; sx < scale; sx++ {
-								ctx.SetPixel(bx+gx*scale+sx, baseY+gy*scale+sy, color)
+								pixel(ctx, bx+gx*scale+sx, baseY+gy*scale+sy, color)
 							}
 						}
 					}
@@ -498,7 +503,7 @@ var Font = map[rune][]string{
 	' ': {`     `, `     `, `     `, `     `, `     `, `     `, `     `},
 }
 
-func DrawSmallPixelText(ctx *termrenderer.TermRenderer, text string, baseX, baseY int, color loommath.Color) {
+func DrawSmallPixelText(ctx engine.Canvas, text string, baseX, baseY int, color loommath.Color) {
 	for idx, char := range text {
 		glyph, ok := SmallFont[char]
 		if !ok {
@@ -510,7 +515,7 @@ func DrawSmallPixelText(ctx *termrenderer.TermRenderer, text string, baseX, base
 			row := glyph[gy]
 			for gx := 0; gx < 3; gx++ {
 				if gx < len(row) && row[gx] == '*' {
-					ctx.SetPixel(bx+gx, baseY+gy, color)
+					pixel(ctx, bx+gx, baseY+gy, color)
 				}
 			}
 		}

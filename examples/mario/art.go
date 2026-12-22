@@ -3,9 +3,8 @@ package main
 import (
 	"math"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
+	"github.com/ujjwalvivek/loom/engine"
 	loommath "github.com/ujjwalvivek/loom/math"
-	"github.com/ujjwalvivek/loom/renderer"
 )
 
 // Deterministic 2D hash function for procedural star placement
@@ -15,7 +14,7 @@ func hash2D(x, y int) float64 {
 }
 
 // DrawTriangle draws a stylized triangle (useful for pine trees/mountains)
-func DrawTriangle(ctx *renderer.RenderSystem, x, y, width, height float32, color loommath.Color) {
+func DrawTriangle(ctx engine.Canvas, x, y, width, height float32, color loommath.Color) {
 	layers := int(height / 4)
 	if layers <= 0 { return }
 	for i := 0; i < layers; i++ {
@@ -25,7 +24,7 @@ func DrawTriangle(ctx *renderer.RenderSystem, x, y, width, height float32, color
 }
 
 // DrawFacetedTriangle draws a triangle split down the middle with shadow and highlight colors, supporting optional detailing textures
-func DrawFacetedTriangle(ctx *renderer.RenderSystem, x, y, width, height float32, leftColor, rightColor loommath.Color, detailingStyle int) {
+func DrawFacetedTriangle(ctx engine.Canvas, x, y, width, height float32, leftColor, rightColor loommath.Color, detailingStyle int) {
 	layers := int(height / 4)
 	if layers <= 0 { return }
 	for i := 0; i < layers; i++ {
@@ -74,7 +73,7 @@ func DrawFacetedTriangle(ctx *renderer.RenderSystem, x, y, width, height float32
 }
 
 // DrawBackground renders the parallax environment, including sky gradients, clouds, and topography.
-func DrawBackground(ctx *renderer.RenderSystem, camX float32) {
+func DrawBackground(ctx engine.Canvas, camX, time float32) {
 	// Render a stunning dusk/sunset sky gradient
 	for i := 0; i < 36; i++ {
 		t := float32(i) / 36.0
@@ -115,9 +114,8 @@ func DrawBackground(ctx *renderer.RenderSystem, camX float32) {
 				sx := float32(cx)*float32(cellSize) + offsetX + (camX - pStars)
 				sy := float32(cy)*float32(cellSize) + offsetY
 				
-				// Rapid sparkling twinkle effect using glfw.GetTime()
-				tTime := float32(glfw.GetTime())
-				twinkleTimer := float64(tTime)*8.0 + h*100.0
+				// Rapid sparkling twinkle effect
+				twinkleTimer := float64(time)*8.0 + h*100.0
 				twinkle := float32(math.Sin(twinkleTimer)*0.5 + 0.5) // 0.0 to 1.0
 				
 				var starColor loommath.Color
@@ -240,7 +238,7 @@ func DrawBackground(ctx *renderer.RenderSystem, camX float32) {
 }
 
 // DrawGroundBlock draws the classic orange-brown dirt blocks
-func DrawGroundBlock(ctx *renderer.RenderSystem, pos loommath.Vec2) {
+func DrawGroundBlock(ctx engine.Canvas, pos loommath.Vec2) {
 	base := loommath.Color{R: 0.85, G: 0.45, B: 0.25, A: 1.0}
 	dark := loommath.Color{R: 0.55, G: 0.25, B: 0.1, A: 1.0}
 	light := loommath.Color{R: 0.95, G: 0.65, B: 0.45, A: 1.0}
@@ -263,7 +261,7 @@ func DrawGroundBlock(ctx *renderer.RenderSystem, pos loommath.Vec2) {
 }
 
 // DrawMario renders a stylized vector version of Mario built from block primitives
-func DrawMario(ctx *renderer.RenderSystem, pos loommath.Vec2, velocity loommath.Vec2, facingLeft bool) {
+func DrawMario(ctx engine.Canvas, pos loommath.Vec2, velocity loommath.Vec2, facingLeft bool) {
 	red := loommath.Color{R: 0.95, G: 0.1, B: 0.05, A: 1.0}
 	blue := loommath.Color{R: 0.15, G: 0.25, B: 0.95, A: 1.0}
 	skin := loommath.Color{R: 0.98, G: 0.8, B: 0.6, A: 1.0}
@@ -329,7 +327,7 @@ func DrawMario(ctx *renderer.RenderSystem, pos loommath.Vec2, velocity loommath.
 }
 
 // DrawGoomba renders a classic lively Goomba using vector blocks
-func DrawGoomba(ctx *renderer.RenderSystem, pos loommath.Vec2, alive bool) {
+func DrawGoomba(ctx engine.Canvas, pos loommath.Vec2, alive bool) {
 	brown := loommath.Color{R: 0.7, G: 0.35, B: 0.15, A: 1.0}
 	skin := loommath.Color{R: 0.98, G: 0.8, B: 0.6, A: 1.0}
 	black := loommath.Color{R: 0, G: 0, B: 0, A: 1.0}
@@ -362,7 +360,7 @@ func DrawGoomba(ctx *renderer.RenderSystem, pos loommath.Vec2, alive bool) {
 }
 
 // DrawBrick renders a lively classic Mario brick
-func DrawBrick(ctx *renderer.RenderSystem, pos loommath.Vec2) {
+func DrawBrick(ctx engine.Canvas, pos loommath.Vec2) {
 	orange := loommath.Color{R: 0.85, G: 0.35, B: 0.1, A: 1.0}
 	dark := loommath.Color{R: 0.4, G: 0.15, B: 0.05, A: 1.0}
 	light := loommath.Color{R: 0.95, G: 0.6, B: 0.4, A: 1.0}
@@ -388,7 +386,7 @@ func DrawBrick(ctx *renderer.RenderSystem, pos loommath.Vec2) {
 }
 
 // DrawQuestionBlock renders a flashing classic block
-func DrawQuestionBlock(ctx *renderer.RenderSystem, pos loommath.Vec2, empty bool, timer float32) {
+func DrawQuestionBlock(ctx engine.Canvas, pos loommath.Vec2, empty bool, timer float32) {
 	if empty {
 		base := loommath.Color{R: 0.6, G: 0.4, B: 0.3, A: 1.0}
 		dark := loommath.Color{R: 0.3, G: 0.2, B: 0.1, A: 1.0}
@@ -425,7 +423,7 @@ func DrawQuestionBlock(ctx *renderer.RenderSystem, pos loommath.Vec2, empty bool
 }
 
 // DrawPipe renders a lively classic pipe
-func DrawPipe(ctx *renderer.RenderSystem, pos loommath.Vec2, width, height float32) {
+func DrawPipe(ctx engine.Canvas, pos loommath.Vec2, width, height float32) {
 	pipeColor := loommath.Color{R: 0.1, G: 0.7, B: 0.1, A: 1.0}
 	highlight1 := loommath.Color{R: 0.4, G: 0.9, B: 0.3, A: 1.0}
 	highlight2 := loommath.Color{R: 0.6, G: 1.0, B: 0.5, A: 1.0}
@@ -452,7 +450,7 @@ func DrawPipe(ctx *renderer.RenderSystem, pos loommath.Vec2, width, height float
 }
 
 // DrawCoin renders a spinning coin
-func DrawCoin(ctx *renderer.RenderSystem, pos loommath.Vec2, timer float32) {
+func DrawCoin(ctx engine.Canvas, pos loommath.Vec2, timer float32) {
 	spin := float32(math.Abs(math.Sin(float64(timer)*4.0)))
 	width := 24.0 * spin
 	if width < 4 { width = 4 }

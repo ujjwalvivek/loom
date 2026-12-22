@@ -9,15 +9,13 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
-	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/ujjwalvivek/loom/ecs"
 	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/input"
 	loommath "github.com/ujjwalvivek/loom/math"
-	"github.com/ujjwalvivek/loom/renderer"
+	"github.com/ujjwalvivek/loom/window"
 )
 
 //go:embed icon.png
@@ -82,8 +80,6 @@ type MarioScene struct {
 }
 
 func (s *MarioScene) Load(ctx *engine.Context) {
-	rand.Seed(time.Now().UnixNano())
-
 	s.lvl = NewLevel(ctx)
 
 	s.player = SpawnPlayer(ctx, s.lvl.PlayerSpawn)
@@ -348,15 +344,15 @@ func (s *MarioScene) Render(ctx *engine.Context) {
 	// Clean background with a deep, atmospheric Sunset / Night sky (Indigo/Purple)
 	ctx.Draw.Clear(loommath.Color{R: 0.15, G: 0.12, B: 0.22, A: 1.0})
 
+	// Shift camera matrix offset horizontally and vertically for 2x zoom (640x360 viewport)
+	ctx.Camera.Zoom = 2.0
+	ctx.Camera.Pos = loommath.Vec2{X: s.camX + 320.0, Y: 540.0}
+
 	// Toggle coordinate layout to world projection space
 	ctx.Draw.SetUISpace(false)
 
-	// Shift camera matrix offset horizontally and vertically for 2x zoom (640x360 viewport)
-	ctx.Draw.Camera.Zoom = 2.0
-	ctx.Draw.Camera.Pos = loommath.Vec2{X: s.camX + 320.0, Y: 540.0}
-
 	// 1. Draw procedurally geometric background
-	DrawBackground(ctx.Draw, s.camX)
+	DrawBackground(ctx.Draw, s.camX, float32(ctx.Time))
 
 	startCol := int(s.camX) / TileWidth
 	endCol := startCol + (1280/TileWidth)/2 + 2
@@ -477,7 +473,7 @@ func (s *MarioScene) Unload(ctx *engine.Context) {
 }
 
 func main() {
-	engine.Run(&MarioScene{}, engine.Config{
+	window.Run(&MarioScene{}, engine.Config{
 		Width:     1280,
 		Height:    720,
 		Title:     "loom Mario",
@@ -492,7 +488,7 @@ func main() {
 }
 
 // DrawString renders textual glyphs using small visual rectangle blocks in static screen coordinates
-func DrawString(rs *renderer.RenderSystem, text string, startX, startY float32, size float32, color loommath.Color) {
+func DrawString(rs engine.Canvas, text string, startX, startY float32, size float32, color loommath.Color) {
 	for charIdx, char := range text {
 		glyph, ok := Font[char]
 		if !ok {
@@ -514,7 +510,7 @@ func DrawString(rs *renderer.RenderSystem, text string, startX, startY float32, 
 }
 
 // DrawStringWithShadow draws a string with a dark drop shadow for high readability on any background
-func DrawStringWithShadow(rs *renderer.RenderSystem, text string, startX, startY float32, size float32, color loommath.Color) {
+func DrawStringWithShadow(rs engine.Canvas, text string, startX, startY float32, size float32, color loommath.Color) {
 	// Draw shadow (dark deep indigo/black, offset by 2 pixels down and right)
 	DrawString(rs, text, startX+2, startY+2, size, loommath.Color{R: 0.02, G: 0.01, B: 0.05, A: 1.0})
 	// Draw foreground text

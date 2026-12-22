@@ -1,4 +1,4 @@
-package termrenderer
+package term
 
 import (
 	"sync"
@@ -8,8 +8,8 @@ import (
 	"golang.org/x/term"
 )
 
-// TermInput manages non-blocking raw terminal input.
-type TermInput struct {
+// keyboard reads non-blocking raw terminal input.
+type keyboard struct {
 	mu             sync.Mutex
 	oldState       *term.State
 	lastSeen       map[input.Key]time.Time
@@ -23,7 +23,7 @@ type TermInput struct {
 }
 
 // KeyPressed returns true if the key was freshly pressed this exact frame.
-func (ti *TermInput) KeyPressed(key input.Key) bool {
+func (ti *keyboard) KeyPressed(key input.Key) bool {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
 	return ti.pressed[key]
@@ -31,7 +31,7 @@ func (ti *TermInput) KeyPressed(key input.Key) bool {
 
 // Update swaps the pending inputs to the active pressed state and resets pending.
 // Call this at the end of the game loop tick.
-func (ti *TermInput) Update() {
+func (ti *keyboard) Update() {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
 
