@@ -17,100 +17,65 @@ type Body struct {
 	Active    bool
 }
 
-type Collision struct {
-	Hit      bool
-	Time     float32 // TOI from 0.0 to 1.0
-	Normal   loommath.Vec2
-	PenDepth float32
-}
+// Skin is how far two boxes can overlap and still count as only touching. It
+// absorbs float rounding, so a body sliding over a row of tiles does not catch
+// on the edges between them.
+const Skin = 0.01
 
 // Sweep checks collision between a moving box A and a static box B.
-// Returns time of collision (0.0 to 1.0) and normal vector.
+// Returns time of collision (0.0 to 1.0) and normal vector. A miss returns 1.0
+// and a zero normal, and so do boxes that already overlap (see Overlap).
 func Sweep(a, b loommath.Rect, vel loommath.Vec2) (float32, loommath.Vec2) {
-	var xInvEntry, yInvEntry float32
-	var xInvExit, yInvExit float32
+	xEntry, xExit := sweepAxis(a.X, a.X+a.W, b.X, b.X+b.W, vel.X)
+	yEntry, yExit := sweepAxis(a.Y, a.Y+a.H, b.Y, b.Y+b.H, vel.Y)
 
-	if vel.X > 0.0 {
-		xInvEntry = b.X - (a.X + a.W)
-		xInvExit = (b.X + b.W) - a.X
-	} else {
-		xInvEntry = (b.X + b.W) - a.X
-		xInvExit = b.X - (a.X + a.W)
-	}
-
-	if vel.Y > 0.0 {
-		yInvEntry = b.Y - (a.Y + a.H)
-		yInvExit = (b.Y + b.H) - a.Y
-	} else {
-		yInvEntry = (b.Y + b.H) - a.Y
-		yInvExit = b.Y - (a.Y + a.H)
-	}
-
-	var xEntry, yEntry float32
-	var xExit, yExit float32
-
-	if vel.X == 0.0 {
-		if a.X+a.W <= b.X || a.X >= b.X+b.W {
-			return 1.0, loommath.Vec2{}
-		}
-		xEntry = -float32(math.Inf(1))
-		xExit = float32(math.Inf(1))
-	} else {
-		xEntry = xInvEntry / vel.X
-		xExit = xInvExit / vel.X
-	}
-
-	if vel.Y == 0.0 {
-		if a.Y+a.H <= b.Y || a.Y >= b.Y+b.H {
-			return 1.0, loommath.Vec2{}
-		}
-		yEntry = -float32(math.Inf(1))
-		yExit = float32(math.Inf(1))
-	} else {
-		yEntry = yInvEntry / vel.Y
-		yExit = yInvExit / vel.Y
-	}
-
-	entryTime := xEntry
-	if yEntry > xEntry {
-		entryTime = yEntry
-	}
-
-	exitTime := xExit
-	if yExit < xExit {
-		exitTime = yExit
-	}
-
-	if entryTime > exitTime || (xEntry < 0.0 && yEntry < 0.0) || xEntry > 1.0 || yEntry > 1.0 {
+	entry := maxF(xEntry, yEntry)
+	if entry < 0 || entry > 1 || entry >= minF(xExit, yExit) {
 		return 1.0, loommath.Vec2{}
 	}
 
-	var normal loommath.Vec2
 	if xEntry > yEntry {
-		if vel.X < 0.0 {
-			normal = loommath.Vec2{X: 1, Y: 0}
-		} else {
-			normal = loommath.Vec2{X: -1, Y: 0}
+		if vel.X < 0 {
+			return entry, loommath.Vec2{X: 1, Y: 0}
 		}
-		// Y-axis Seam/corner check (<= 16.0)
-		overlapY := minF(a.Y+a.H, b.Y+b.H) - maxF(a.Y, b.Y)
-		if overlapY > 0 && overlapY <= 16.0 {
-			return 1.0, loommath.Vec2{}
-		}
-	} else {
-		if vel.Y < 0.0 {
-			normal = loommath.Vec2{X: 0, Y: 1}
-		} else {
-			normal = loommath.Vec2{X: 0, Y: -1}
-		}
-		// X-axis Seam/corner check (<= 16.0)
-		overlapX := minF(a.X+a.W, b.X+b.W) - maxF(a.X, b.X)
-		if overlapX > 0 && overlapX <= 16.0 {
-			return 1.0, loommath.Vec2{}
-		}
+		return entry, loommath.Vec2{X: -1, Y: 0}
 	}
+	if vel.Y < 0 {
+		return entry, loommath.Vec2{X: 0, Y: 1}
+	}
+	return entry, loommath.Vec2{X: 0, Y: -1}
+}
 
-	return entryTime, normal
+// sweepAxis returns the times at which A starts and stops overlapping B on one axis.
+func sweepAxis(aMin, aMax, bMin, bMax, vel float32) (entry, exit float32) {
+	inf := float32(math.Inf(1))
+
+	toEntry, toExit := bMin-aMax, bMax-aMin
+	if vel < 0 {
+		toEntry, toExit = aMin-bMax, aMax-bMin
+		vel = -vel
+	}
+	if toExit <= Skin {
+		return inf, -inf // B is already behind A
+	}
+	if vel == 0 {
+		if toEntry >= -Skin {
+			return inf, -inf // never meets
+		}
+		return -inf, inf
+	}
+	if toEntry < 0 && toEntry >= -Skin {
+		toEntry = 0 // touching
+	}
+	return toEntry / vel, toExit / vel
+}
+
+// contactLength is how much of A's side is against B once A has moved to the contact.
+func contactLength(a, b loommath.Rect, move, normal loommath.Vec2) float32 {
+	if normal.X != 0 {
+		return minF(a.Y+a.H, b.Y+b.H-move.Y) - maxF(a.Y, b.Y-move.Y)
+	}
+	return minF(a.X+a.W, b.X+b.W-move.X) - maxF(a.X, b.X-move.X)
 }
 
 // Overlap computes minimal depenetration normal & depth.
