@@ -1,25 +1,25 @@
-package main
+package game
 
 import (
-	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/ecs"
+	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/math"
 	"github.com/ujjwalvivek/loom/physics"
 )
 
 type Player struct {
-	Entity      ecs.Entity
-	Body        physics.BodyHandle
-	Coins       int
-	Score       int
-	IsGrounded  bool
-	Jumping     bool
-	JumpHold    float32
-	FacingLeft  bool
-	Alive       bool
-	Win         bool
-	DeathTimer  float32
-	Velocity    math.Vec2
+	Entity     ecs.Entity
+	Body       physics.BodyHandle
+	Coins      int
+	Score      int
+	IsGrounded bool
+	Jumping    bool
+	JumpHold   float32
+	FacingLeft bool
+	Alive      bool
+	Win        bool
+	DeathTimer float32
+	Velocity   math.Vec2
 }
 
 type Goomba struct {
@@ -33,7 +33,7 @@ type Goomba struct {
 
 func SpawnPlayer(ctx *engine.Context, pos math.Vec2) *Player {
 	e := ctx.ECS.NewEntity()
-	
+
 	// Set initial values
 	p := &Player{
 		Entity:     e,
@@ -61,7 +61,7 @@ func SpawnPlayer(ctx *engine.Context, pos math.Vec2) *Player {
 
 func SpawnGoomba(ctx *engine.Context, pos math.Vec2) *Goomba {
 	e := ctx.ECS.NewEntity()
-	
+
 	g := &Goomba{
 		Entity:     e,
 		FacingLeft: true,
@@ -164,7 +164,7 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 	} else if !player.Alive {
 		// Death animation: falling down screen space
 		player.Velocity.Y += 980.0 * dt
-		
+
 		posVal := ctx.ECS.Get(player.Entity, ecs.TypePosition)
 		if posVal != nil {
 			p := posVal.(*ecs.Position)
@@ -264,9 +264,9 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 				// Stomp detection: check if Mario is falling onto the Goomba
 				if player.Velocity.Y >= 0 && playerPos.Y+32 <= gPosition.Y+10 {
 					g.Alive = false
-					g.SquishedTime = 0.6 // render squished sprite for 0.6s
+					g.SquishedTime = 0.6           // render squished sprite for 0.6s
 					ctx.Physics.RemoveBody(g.Body) // stop physical collisions
-					
+
 					// Bounce player upwards
 					player.Velocity.Y = -280.0
 					player.Jumping = true
