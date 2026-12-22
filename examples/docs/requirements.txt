@@ -1,0 +1,3 @@
+pysitegen==1.2.1 \
+    --hash=sha256:f0710fea374ee9ff7b77177f15d8acfcca36c41b481d89b2f7213edf44b8020d \
+    --hash=sha256:2c8225d6cb552ce875c6c81bdad7691874ca1f69ccc6c6c7e2f81e9e91f1b4d0

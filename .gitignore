@@ -1,1 +1,6 @@
 **/**/*.exe
+/loom-mario
+/loom-mario-term
+/mario
+/mario-term
+/dist/

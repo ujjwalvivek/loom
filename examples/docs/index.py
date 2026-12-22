@@ -120,7 +120,7 @@ def fetch_checksums(assets):
 
 def group_assets(assets):
     os_map = {"linux": "LINUX", "darwin": "MAC", "windows": "WIN"}
-    known = {"loom-mario-term": "TERM", "loom-mario": "GUI"}
+    known = {"loom-mario-term": "TERM", "loom-mario-term-static": "TERM (NO SOUND)", "loom-mario": "GUI"}
     groups = {"MAC": [], "LINUX": [], "WIN": []}
 
     for asset_item in assets:
@@ -177,7 +177,7 @@ def build_downloads_html():
             for item in list_assets:
                 bin_groups.setdefault(item["bin"], []).append(item)
             
-            for bin_name in sorted(bin_groups.keys(), key=lambda x: (0 if x == "TERM" else 1)):
+            for bin_name in sorted(bin_groups.keys(), key=lambda x: (0 if x.startswith("TERM") else 1, x)):
                 items = bin_groups[bin_name]
                 items.sort(key=lambda x: (0 if x["arch"] == "amd64" else 1))
                 
@@ -193,7 +193,7 @@ def build_downloads_html():
                 
                 rows.append(
                     div(
-                        span(bin_name, class_=f"dl-bin bin-{bin_name}"),
+                        span(bin_name, class_=f"dl-bin bin-{bin_name.split()[0]}"),
                         div(
                             *buttons,
                             class_="dl-buttons",

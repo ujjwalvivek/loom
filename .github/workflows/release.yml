@@ -33,8 +33,8 @@ jobs:
             deps: choco install mingw
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: stable
 
@@ -50,12 +50,16 @@ jobs:
           CC: ${{ matrix.cc }}
         run: |
           EXE=""
-          if [ "${{ matrix.goos }}" = "windows" ]; then EXE=".exe"; fi
+          GUI_FLAGS="-s -w"
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            EXE=".exe"
+            GUI_FLAGS="$GUI_FLAGS -H=windowsgui" # no console window behind the game
+          fi
           mkdir -p dist
           go build -ldflags="-s -w" \
             -o "dist/loom-mario-term_${{ matrix.goos }}_${{ matrix.goarch }}${EXE}" \
             ./examples/mario-term/
-          go build -ldflags="-s -w" \
+          go build -ldflags="$GUI_FLAGS" \
             -o "dist/loom-mario_${{ matrix.goos }}_${{ matrix.goarch }}${EXE}" \
             ./examples/mario/
 
@@ -78,23 +82,48 @@ jobs:
             fi
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/*.tar.gz
 
-  release:
-    name: Publish release
-    needs: [build]
+  # No C libraries and no sound: runs on any Linux, old or without a desktop
+  static:
+    name: Build static terminal (linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: stable
+
+      - name: Build and package
+        env:
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            GOARCH=$arch go build -ldflags="-s -w" -o "build/$arch/loom-mario-term" ./examples/mario-term
+            tar czf "dist/loom-mario-term-static_linux_$arch.tar.gz" -C "build/$arch" loom-mario-term
+          done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-static
+          path: dist/*.tar.gz
+
+  release:
+    name: Publish release
+    needs: [build, static]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: stable
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
 
@@ -121,7 +150,7 @@ jobs:
           echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
