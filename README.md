@@ -6,29 +6,38 @@ Loom is built directly on top of **OpenGL 3.3** for graphics, **GLFW 3.3** for w
 
 > Since the engine uses OpenGL and GLFW, your system needs to support graphics rendering. On Windows, GLFW DLLs are loaded dynamically, so you don't need to configure compile toolchains. Make sure you have Go installed (version 1.25 or newer is recommended).
 
+## What Works Today
+
+* **A window or a terminal.** The Mario demo comes as an OpenGL build and as a truecolor terminal build. Both use the same physics, audio, and ECS packages.
+* **A terminal build with no C in it.** With `CGO_ENABLED=0` it's one static binary that runs on a bare Linux server, so you can play it over SSH. On Linux that build has no sound.
+* **Physics and audio on their own goroutines.** Go's race detector runs in CI.
+* **A live look at Go's runtime.** Press `F3` in the window build to see frame times, GC marks, and the heap, and to change `GOGC` and `GOMEMLIMIT` while you play. The engine allocates nothing per frame itself.
+
+Not there yet: sprite sheets, a text API for games, gamepads, and one shared game for both front ends. For now the demo exists twice, once per build.
+
 ## Philosophy
 
 Loom is built around **systems talking to each other**.
 
-Every major system runs in its own goroutine. Inter-system data crosses boundaries purely via channel messages and double-buffered state pools. The game loop orchestrates them. No shared mutable state between the renderer, physics, and audio goroutines. GC is tunable, short-pause, and cooperative. `GOGC` and `GOMEMLIMIT` are first-class knobs exposed in engine config. The perf system annotates GC pause events on the frame time chart. You can watch the GC respond to tuning in real time.
+Physics and audio each run in their own goroutine. The main loop handles input, game code, and rendering, and talks to the other two only through channels: commands go out, and physics snapshots come back. The three share no mutable state. GC is tunable, short-pause, and cooperative. `GOGC` and `GOMEMLIMIT` are first-class knobs exposed in engine config. The perf system marks the frames in which a GC cycle finished on the frame time chart. You can watch the GC respond to tuning in real time.
 
 ## Engine Architecture & Features
 
 ### Concurrency Model
 
-Loom decouples rendering from simulation and audio by assigning discrete subsystems to long-lived goroutines. Data crosses boundaries purely via channel messages and double-buffered state pools.
+Loom decouples rendering from simulation and audio by giving physics and audio a long-lived goroutine each. Data crosses between them only as channel messages and recycled state snapshots.
 
 ```text
 Main OS Thread
     ├── GLFW Polling & Window Context
     ├── Render Pipeline (Strict OpenGL 3.3 Core Profile)
     └── Orchestrator
-         ├── ECS Parallel System Execution
+         ├── Scene Update (your game code)
          └── Telemetry & Debug Overlays
 
 Physics Thread (goroutine)
-    ← Listens on Input/Command channel
-    → Pushes PhysicsState snapshots via a double-buffered recycle pool 
+    ← Listens on Command channel (add/remove/velocity)
+    → Pushes PhysicsState snapshots, newest only, and reuses the old ones
 
 Audio Thread (goroutine)
     ← Listens on discrete Event channel (play/stop/sequence)
@@ -37,31 +46,32 @@ Audio Thread (goroutine)
 
 ### State Synchronization
 
-To prevent mutex contention on the hot path, the Physics thread pushes deep-copied state snapshots into a lock-free recycle pool. The Renderer consumes the most recent snapshot for drawing, discarding outdated frames if the simulation outpaces the display.
+Physics runs at 180 Hz and copies its state into a snapshot after every tick. The channel to the main loop holds one snapshot, and a newer one replaces it, so a frame always draws the latest state. Used snapshots go back to physics to be filled again.
 
 ### Subsystems
 
 The engine is broken down into small, focused modules under the root directory:
 
-* **`renderer/`**: An OpenGL 3.3 batch renderer. It batches sprites, textured shapes, and solids into a single draw call where possible. It also includes an orthographic camera that supports target tracking, screen shake, and smooth zooming.
+* **`renderer/`**: An OpenGL 3.3 batch renderer. It batches sprites, textured shapes, and solids into a single draw call where possible. It also includes an orthographic camera that supports target tracking, screen shake, and smooth zooming. Bloom, vignette, film grain, and color grading are settings on `ctx.Draw.PostFX`, and `renderer.NoPostFX` turns them off.
 * **`physics/`**: An AABB swept-collision physics system. It uses a **multi-pass sliding solver** (up to 4 passes per tick). When a player jumps or runs into a wall, it slides their velocity vector smoothly along the surface rather than stopping them dead in their tracks, making it ideal for snappy platformer movement.
-* **`audio/`**: A retro-themed procedural audio system. It features a chiptune synthesizer supporting square, triangle, sawtooth, sine, and noise generators. Sound effects utilize custom ADSR envelopes, and background music is driven by a programmable step sequencer.
-* **`ecs/`**: A lightweight Entity Component System (ECS) to manage positions, velocities, and physics components.
-* **`input/`**: Keyboard and mouse wrappers on top of GLFW to poll current key states or listen for discrete keypresses.
+* **`audio/`**: A retro-themed procedural audio system. It features a chiptune synthesizer supporting square, triangle, sawtooth, sine, and noise generators. Sound effects utilize custom ADSR envelopes, and background music is driven by a programmable step sequencer. Without a sound device, games run in silence.
+* **`ecs/`**: A lightweight Entity Component System (ECS) with six built-in component types, including positions, velocities, and physics bodies. It can run systems in parallel batches (`World.RunSystems`), but the main loop does not call it for you.
+* **`input/`**: Keyboard and mouse state, with its own key names, to poll held keys or catch discrete keypresses. It does not depend on GLFW, so the terminal build uses the same keys.
+* **`loop/`**: Frame timing and pacing, shared by both builds.
 * **`math/`**: Standard 2D vector and rectangle math structures, plus a linear feedback shift register (LFSR) for retro noise generation.
-* **`perf/`**: GUI overlays for performance related metrics.
-* **`termrenderer/`**: A terminal renderer that draws sprites and shapes by rasterizing triangles and textured quads directly into a character grid. It supports a limited ASCII/Unicode palette, dithering, and orthographic camera effects.
+* **`perf/`**: Frame and GC measurements, and the `F3` panel that shows them.
+* **`termrenderer/`**: A truecolor terminal renderer. It draws rectangles, circles, and text into half-block cells, which gives two pixels per character, and only writes the cells that changed.
 
 ### Garbage Collection Telemetry
 
 Go's GC is treated as a tunable engine feature.
 
-* **Non-STW Polling:** GC pause events are captured using `runtime/metrics` and `debug.ReadGCStats`, avoiding the Stop-The-World penalty of `runtime.ReadMemStats`.
-* **Live Tuning:** The debug overlay plots frame times and injects red vertical spikes on the graph exactly when the GC pauses the application. Exposing `debug.SetGCPercent` and `debug.SetMemoryLimit` directly to UI sliders allows developers to visually balance memory consumption against pause latency in real-time. Press `F3` to open the overlay, then `F5`/`F6` to lower or raise `GOGC` and `F7`/`F8` to lower or raise `GOMEMLIMIT`.
+* **Non-STW Polling:** GC cycles and pause times are read with `runtime/metrics` and `debug.ReadGCStats`, avoiding the Stop-The-World penalty of `runtime.ReadMemStats`.
+* **Live Tuning:** The debug overlay plots frame times and marks each frame in which a GC cycle finished in red. `debug.SetGCPercent` and `debug.SetMemoryLimit` are wired to keys, with a slider showing each value, so you can balance memory use against pauses while the game runs. Press `F3` to open the overlay, then `F5`/`F6` to lower or raise `GOGC` and `F7`/`F8` to lower or raise `GOMEMLIMIT`.
 
 ## Current Roadmap
 
-The architecture is largely complete, but the following features are pending implementation:
+The core systems work, and the following features are pending implementation:
 
 1. **Texture and Sprites Atlases (`renderer/sprite.go`)**:
    * UV transform slicing for parsing `.png` sprite sheets, allowing the migration from procedural geometry to standard pixel-art assets.
@@ -72,7 +82,7 @@ The architecture is largely complete, but the following features are pending imp
 4. **File Cleanup**:
    * Some planned independent files were skipped and their logic was just shoved into the main package files to save time:
      * audio/mixer.go: Doesn't exist. The volume groups and distance-attenuation panning logic are currently just baked directly into synth.go and audio.go.
-     * physics/layers.go: Doesn't exist. The 32-bit collision layer mask checks are just floating inline inside the physics.go integration loop.
+     * physics/layers.go: Doesn't exist. The 32-bit collision layer mask checks are just a small helper in world.go.
 5. **ECS Concurrent Write Safety**:
     * Archetype storage needs read/write separation when parallel systems execute.
     * Decide between per-archetype RWMutex vs channel-based write batching before implementing.
@@ -81,7 +91,7 @@ The architecture is largely complete, but the following features are pending imp
 
 ### Quick Install (any platform)
 
-Pre-built binaries for all platforms are available on the [GitHub Releases](https://github.com/ujjwalvivek/loom/releases) and [Downloads Page](https://loom.ujjwalvivek.dev).
+Pre-built binaries for all platforms are available on the [GitHub Releases](https://github.com/ujjwalvivek/loom/releases) and [Downloads Page](https://loom.ujjwalvivek.com).
 
 **Unix** (Linux, macOS, WSL):
 
@@ -110,14 +120,21 @@ go install github.com/ujjwalvivek/loom/examples/mario@latest
 ```sh
 git clone https://github.com/ujjwalvivek/loom.git && cd loom
 
-# Build terminal version (runs anywhere):
+# Build terminal version (with sound, needs the ALSA headers on Linux):
 go build -o loom-mario-term ./examples/mario-term
 ./loom-mario-term
+
+# Or build it with no C dependencies (static, no sound on Linux):
+CGO_ENABLED=0 go build -o loom-mario-term ./examples/mario-term
 
 # Build GUI version (needs GLFW and OpenGL3.3 deps):
 go build -o loom-mario ./examples/mario
 ./loom-mario
 ```
+
+The Linux release binaries with sound, and the window build, need glibc 2.34 or newer (Debian 12, Ubuntu 22.04). `loom-mario-term-static` runs on anything older, and the install script picks it when it has to.
+
+To play over SSH, copy the static build to the server and run `ssh -t your-server ./loom-mario-term`. It needs a truecolor terminal of at least 120 by 36.
 
 ## License
 
