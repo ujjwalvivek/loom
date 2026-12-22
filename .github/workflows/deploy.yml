@@ -8,6 +8,11 @@ on:
       - "examples/docs/**"
       - "examples/scripts/**"
       - "README.md"
+  # The downloads page lists the releases it finds at build time. A "release" trigger
+  # would not fire, because the release is made with the workflow's own token.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -17,19 +22,20 @@ concurrency:
 jobs:
   deploy:
     name: Deploy to Cloudflare Pages
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install pysitegen
+        run: pip install --require-hashes -r examples/docs/requirements.txt
 
       - name: Build docs site
         run: |
@@ -37,7 +43,7 @@ jobs:
           pysitegen build
 
       - name: Deploy docs site
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
