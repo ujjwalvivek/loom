@@ -36,3 +36,25 @@ func TestKeyStatesAcrossFrames(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotsDoNotAllocate(t *testing.T) {
+	is := NewInputSystem()
+	is.BindAction("jump", KeySpace)
+	is.UpdateActions()
+	is.Snapshot()
+	is.Snapshot()
+	if n := testing.AllocsPerRun(100, func() { is.Snapshot() }); n != 0 {
+		t.Errorf("a snapshot allocates %v times", n)
+	}
+}
+
+func TestLastSnapshotSurvivesTheNext(t *testing.T) {
+	is := NewInputSystem()
+	is.SetKey(KeySpace, true)
+	last := is.Snapshot()
+	is.PostUpdate()
+	is.SetKey(KeySpace, false)
+	if now := is.Snapshot(); !last.KeyPressed(KeySpace) || !now.KeyReleased(KeySpace) {
+		t.Error("a new snapshot changed the one before it")
+	}
+}
