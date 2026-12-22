@@ -111,7 +111,9 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 	// 2. Process Player Logic
 	if player.Alive && !player.Win {
 		body, _ := ctx.Physics.Body(player.Body)
-		player.IsGrounded = body.Touching.Below
+		// The snapshot can be from before a take-off, so a rising player is never grounded.
+		// Otherwise a held jump key takes off, and plays its sound, twice.
+		player.IsGrounded = body.Touching.Below && player.Velocity.Y >= 0
 
 		// Adjust vertical physics on landing
 		if player.IsGrounded {

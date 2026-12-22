@@ -7,6 +7,7 @@ import (
 	"github.com/ujjwalvivek/loom/audio"
 	"github.com/ujjwalvivek/loom/ecs"
 	"github.com/ujjwalvivek/loom/engine"
+	"github.com/ujjwalvivek/loom/input"
 	loommath "github.com/ujjwalvivek/loom/math"
 	"github.com/ujjwalvivek/loom/physics"
 )
@@ -69,4 +70,45 @@ func TestFastFallStomps(t *testing.T) {
 	if stomped, alive := land(25, 0); stomped || alive {
 		t.Errorf("walking into a goomba: stomped %v, player alive %v", stomped, alive)
 	}
+}
+
+func TestHeldJumpTakesOffOnce(t *testing.T) {
+	ctx := &engine.Context{Physics: physics.NewPhysicsSystem(), Audio: &audio.AudioSystem{}, ECS: ecs.NewWorld()}
+	done := make(chan struct{})
+	defer close(done)
+	go ctx.Physics.Start(180, done)
+
+	s := &MarioScene{}
+	s.Load(ctx)
+	s.state = StatePlaying
+	keys := input.NewInputSystem()
+
+	const dt = 1.0 / 60
+	jumps, lastJump := 0, -100
+	floor, top := float32(0), float32(1e6)
+	frames := time.NewTicker(time.Second / 60)
+	defer frames.Stop()
+	for frame := 0; frame < 150; frame++ {
+		if frame == 60 { // on the ground by now
+			floor = ecs.Get[ecs.Position](ctx.ECS, s.player.Entity).Y
+			keys.SetKey(input.KeySpace, true)
+		}
+		ctx.Physics.Sync()
+		ctx.Input = keys.Snapshot()
+		wasGrounded := s.player.IsGrounded
+		s.Update(ctx, dt)
+		keys.PostUpdate()
+		if frame >= 60 && wasGrounded {
+			if frame-lastJump < 10 {
+				t.Errorf("took off again %d frames after the last jump", frame-lastJump)
+			}
+			jumps, lastJump = jumps+1, frame
+		}
+		top = min(top, ecs.Get[ecs.Position](ctx.ECS, s.player.Entity).Y)
+		<-frames.C
+	}
+	if jumps < 2 {
+		t.Errorf("%d jumps while holding the key, want at least 2", jumps)
+	}
+	t.Logf("%d jumps, %.0f pixels high", jumps, floor-top)
 }
