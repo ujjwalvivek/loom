@@ -2,13 +2,10 @@ package audio
 
 import (
 	"testing"
-	"time"
 )
 
 func TestAudioSystemSampleGeneration(t *testing.T) {
-	as := NewAudioSystem()
-	// Wait a moment for readyChan (if any)
-	time.Sleep(100 * time.Millisecond)
+	as := newSynth()
 
 	// Define a test patch
 	testPatch := SynthPatch{
@@ -63,5 +60,24 @@ func TestAudioSystemSampleGeneration(t *testing.T) {
 		t.Error("Generated audio buffer is completely silent (all zeros)")
 	} else {
 		t.Log("Audio generation test passed: buffer contains sound data")
+	}
+}
+
+func TestPlayMusicAfterStop(t *testing.T) {
+	as := newSynth()
+	pattern := []StepEvent{{Step: 0, Patch: SynthPatch{Wave: WaveSquare, Freq: 440.0, Volume: 0.5}}}
+	as.PlayMusic(pattern, 16, 150.0)
+
+	// A restart stops the old music and starts it again before the audio thread runs
+	as.StopMusic()
+	as.PlayMusic(pattern, 16, 150.0)
+	pattern[0].Step = 5 // the caller's slice is its own again
+
+	as.processCommands()
+	if !as.Sequencer.Playing {
+		t.Error("Expected the music to play after a stop and restart")
+	}
+	if as.Sequencer.Pattern[0].Step != 0 {
+		t.Error("Expected the sequencer to keep its own copy of the pattern")
 	}
 }

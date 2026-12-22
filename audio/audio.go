@@ -19,6 +19,7 @@ const (
 	AudioSetVolume      AudioCommandType = 3
 	AudioSequencerStart AudioCommandType = 4
 	AudioSequencerStop  AudioCommandType = 5
+	AudioSequencerPlay  AudioCommandType = 6
 )
 
 type AudioCommand struct {
@@ -32,6 +33,8 @@ type AudioCommand struct {
 	RefDistance float32
 	MaxDistance float32
 	BPM         float32
+	Pattern     []StepEvent
+	Steps       int
 }
 
 type AudioSystem struct {
@@ -64,15 +67,8 @@ func NewAudioSystem() *AudioSystem {
 		}
 	}
 
-	as := &AudioSystem{
-		otoContext:   otoCtx,
-		commands:     make(chan AudioCommand, 256),
-		voicePool:    NewVoicePool(),
-		Sequencer:    NewSequencer(),
-		MasterVolume: 1.0,
-		SfxVolume:    1.0,
-		MusicVolume:  0.8,
-	}
+	as := newSynth()
+	as.otoContext = otoCtx
 
 	// Wait for audio context readiness in background to avoid blocking main thread
 	// and initialize the player only after the context is fully ready
@@ -90,6 +86,18 @@ func NewAudioSystem() *AudioSystem {
 	}()
 
 	return as
+}
+
+// newSynth builds the synth without opening an audio device.
+func newSynth() *AudioSystem {
+	return &AudioSystem{
+		commands:     make(chan AudioCommand, 256),
+		voicePool:    NewVoicePool(),
+		Sequencer:    NewSequencer(),
+		MasterVolume: 1.0,
+		SfxVolume:    1.0,
+		MusicVolume:  0.8,
+	}
 }
 
 func (as *AudioSystem) PlaySound(patch SynthPatch) {
@@ -121,6 +129,21 @@ func (as *AudioSystem) StartMusic(bpm float32) {
 	case as.commands <- AudioCommand{
 		Type: AudioSequencerStart,
 		BPM:  bpm,
+	}:
+	default:
+	}
+}
+
+// PlayMusic replaces the sequencer pattern and starts it from the first step.
+// It is queued like every other audio command, so it takes effect after any
+// StopMusic sent before it.
+func (as *AudioSystem) PlayMusic(pattern []StepEvent, steps int, bpm float32) {
+	select {
+	case as.commands <- AudioCommand{
+		Type:    AudioSequencerPlay,
+		Pattern: append([]StepEvent(nil), pattern...),
+		Steps:   steps,
+		BPM:     bpm,
 	}:
 	default:
 	}
@@ -185,6 +208,12 @@ func (as *AudioSystem) processCommands() {
 				as.Sequencer.Start(cmd.BPM)
 			case AudioSequencerStop:
 				as.Sequencer.Stop()
+			case AudioSequencerPlay:
+				as.Sequencer.Pattern = cmd.Pattern
+				as.Sequencer.Steps = cmd.Steps
+				as.Sequencer.EuclideanOn = false
+				as.Sequencer.MarkovOn = false
+				as.Sequencer.Start(cmd.BPM)
 			}
 		default:
 			return

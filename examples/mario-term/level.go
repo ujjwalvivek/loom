@@ -44,6 +44,7 @@ type Level struct {
 	PlayerSpawn        math.Vec2
 	GoombaSpawns       []math.Vec2
 	CoinEntities       map[math.Vec2]ecs.Entity // Maps grid coord to ECS entities for coins
+	colliders          []physics.BodyHandle
 }
 
 var LevelLayout = []string{
@@ -140,7 +141,7 @@ func NewLevel(ctx *Context) *Level {
 					posX := float32(startX * TileWidth)
 					posY := float32(y * TileHeight)
 					bounds := math.Rect{X: posX, Y: posY, W: width, H: float32(TileHeight)}
-					bodyHandle := ctx.Physics.AddBody(0, bounds, 0x3) // LayerMask 0x3 (collides with 0x1 and 0x2)
+					bodyHandle := lvl.addCollider(ctx, bounds)
 					
 					// Set body handle on all tiles in this run
 					for k := startX; k < x; k++ {
@@ -155,7 +156,7 @@ func NewLevel(ctx *Context) *Level {
 			posX := float32(startX * TileWidth)
 			posY := float32(y * TileHeight)
 			bounds := math.Rect{X: posX, Y: posY, W: width, H: float32(TileHeight)}
-			bodyHandle := ctx.Physics.AddBody(0, bounds, 0x3)
+			bodyHandle := lvl.addCollider(ctx, bounds)
 			for k := startX; k < GridCols; k++ {
 				lvl.Grid[y][k].Body = bodyHandle
 			}
@@ -175,13 +176,28 @@ func NewLevel(ctx *Context) *Level {
 				bounds := math.Rect{X: posX, Y: posY, W: TileWidth, H: TileHeight}
 				
 				// Create individual physics collider
-				bodyHandle := ctx.Physics.AddBody(0, bounds, 0x3)
+				bodyHandle := lvl.addCollider(ctx, bounds)
 				tile.Body = bodyHandle
 			}
 		}
 	}
 
 	return lvl
+}
+
+// addCollider creates a solid static body and remembers it for Unload
+func (lvl *Level) addCollider(ctx *Context, bounds math.Rect) physics.BodyHandle {
+	handle := ctx.Physics.AddBody(0, bounds, 0x3) // LayerMask 0x3 (collides with 0x1 and 0x2)
+	lvl.colliders = append(lvl.colliders, handle)
+	return handle
+}
+
+// Unload removes the level's colliders from the physics world
+func (lvl *Level) Unload(ctx *Context) {
+	for _, handle := range lvl.colliders {
+		ctx.Physics.RemoveBody(handle)
+	}
+	lvl.colliders = nil
 }
 
 // Update ticks visual block animations

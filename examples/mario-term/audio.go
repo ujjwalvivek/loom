@@ -84,16 +84,12 @@ func SetupMarioAudio(ctx *Context) {
 		},
 	}
 
-	seq := ctx.Audio.Sequencer
-	seq.Pattern = seq.Pattern[:0]
-	seq.Steps = 64
-	seq.MarkovOn = false
-	seq.EuclideanOn = false
+	var pattern []audio.StepEvent
 
 	addNote := func(step int, freq float32) {
 		p := bgmPatch
 		p.Freq = freq
-		seq.Pattern = append(seq.Pattern, audio.StepEvent{
+		pattern = append(pattern, audio.StepEvent{
 			Step:  step,
 			Patch: p,
 		})
@@ -117,5 +113,5 @@ func SetupMarioAudio(ctx *Context) {
 	addNote(58, 466.16) // Bb4
 	addNote(60, 440.00) // A4
 
-	ctx.Audio.StartMusic(150.0) // 150 BPM for authentic theme tempo
+	ctx.Audio.PlayMusic(pattern, 64, 150.0) // 150 BPM for authentic theme tempo
 }
