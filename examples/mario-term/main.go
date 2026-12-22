@@ -94,7 +94,7 @@ func (s *MarioScene) Update(ctx *Context, dt float32) {
 			s.Load(ctx)
 			return
 		}
-		UpdateEntities(ctx, s.lvl, s.player, s.goombas, dt)
+		s.goombas = UpdateEntities(ctx, s.lvl, s.player, s.goombas, dt)
 		return
 
 	case StateWin:
@@ -419,6 +419,15 @@ func (s *MarioScene) Render(ctx *Context) {
 
 func (s *MarioScene) Unload(ctx *Context) {
 	ctx.Audio.StopMusic()
+
+	// Load builds everything again, so take out all it added to physics and the ECS
+	s.lvl.Unload(ctx)
+	ctx.Physics.RemoveBody(s.player.Body)
+	ctx.ECS.Destroy(s.player.Entity)
+	for _, g := range s.goombas {
+		ctx.Physics.RemoveBody(g.Body)
+		ctx.ECS.Destroy(g.Entity)
+	}
 }
 
 func main() {
