@@ -1,4 +1,4 @@
-package main
+package game
 
 import (
 	"github.com/ujjwalvivek/loom/ecs"
@@ -17,18 +17,18 @@ const (
 type TileType byte
 
 const (
-	TileAir TileType = 0
-	TileGround TileType = 1
-	TileBrick TileType = 2
-	TileQuestion TileType = 3
+	TileAir           TileType = 0
+	TileGround        TileType = 1
+	TileBrick         TileType = 2
+	TileQuestion      TileType = 3
 	TileQuestionEmpty TileType = 4
-	TilePipeRimLeft TileType = 5
-	TilePipeRimRight TileType = 6
-	TilePipeBodyLeft TileType = 7
+	TilePipeRimLeft   TileType = 5
+	TilePipeRimRight  TileType = 6
+	TilePipeBodyLeft  TileType = 7
 	TilePipeBodyRight TileType = 8
-	TileCoin TileType = 9
-	TileFlagpole TileType = 10
-	TileFlag TileType = 11
+	TileCoin          TileType = 9
+	TileFlagpole      TileType = 10
+	TileFlag          TileType = 11
 )
 
 type Tile struct {
@@ -41,11 +41,11 @@ type Tile struct {
 }
 
 type Level struct {
-	Grid               [GridRows][GridCols]*Tile
-	PlayerSpawn        math.Vec2
-	GoombaSpawns       []math.Vec2
-	CoinEntities       map[math.Vec2]ecs.Entity // Maps grid coord to ECS entities for coins
-	colliders          []physics.BodyHandle
+	Grid         [GridRows][GridCols]*Tile
+	PlayerSpawn  math.Vec2
+	GoombaSpawns []math.Vec2
+	CoinEntities map[math.Vec2]ecs.Entity // Maps grid coord to ECS entities for coins
+	colliders    []physics.BodyHandle
 }
 
 var LevelLayout = []string{
@@ -143,7 +143,7 @@ func NewLevel(ctx *engine.Context) *Level {
 					posY := float32(y * TileHeight)
 					bounds := math.Rect{X: posX, Y: posY, W: width, H: float32(TileHeight)}
 					bodyHandle := lvl.addCollider(ctx, bounds)
-					
+
 					// Set body handle on all tiles in this run
 					for k := startX; k < x; k++ {
 						lvl.Grid[y][k].Body = bodyHandle
@@ -171,11 +171,11 @@ func NewLevel(ctx *engine.Context) *Level {
 			if tile.Type == TileBrick || tile.Type == TileQuestion ||
 				tile.Type == TilePipeRimLeft || tile.Type == TilePipeRimRight ||
 				tile.Type == TilePipeBodyLeft || tile.Type == TilePipeBodyRight {
-				
+
 				posX := float32(x * TileWidth)
 				posY := float32(y * TileHeight)
 				bounds := math.Rect{X: posX, Y: posY, W: TileWidth, H: TileHeight}
-				
+
 				// Create individual physics collider
 				bodyHandle := lvl.addCollider(ctx, bounds)
 				tile.Body = bodyHandle

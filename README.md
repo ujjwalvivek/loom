@@ -33,7 +33,9 @@ func main() {
 }
 ```
 
-Not there yet: sprite sheets and gamepads. The Mario demo also still exists twice, once per build.
+The Mario demo works this way: `examples/mario/game` holds the level, the rules, the sounds, and a look for each screen, and `examples/mario` and `examples/mario-term` only start it.
+
+Not there yet: sprite sheets and gamepads.
 
 ## Engine Architecture & Features
 
