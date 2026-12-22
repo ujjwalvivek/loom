@@ -4,12 +4,12 @@ Loom is a lightweight, concurrent, custom 2D game engine in Go. Built to explore
 
 Loom is built directly on top of **OpenGL 3.3** for graphics, **GLFW 3.3** for window management and inputs, and **Oto v3** for low-level audio streaming. It's concurrent. It's fast. It's bloat-free. It's minimal by design, you get the core systems and add what you need on top.
 
-> Since the engine uses OpenGL and GLFW, your system needs to support graphics rendering. On Windows, GLFW DLLs are loaded dynamically, so you don't need to configure compile toolchains. Make sure you have Go installed (version 1.25 or newer is recommended).
+> Since the engine uses OpenGL and GLFW, your system needs to support graphics rendering. On Windows, building the graphical example from source requires a C compiler for GLFW (the release workflow uses MinGW). The pre-built binaries do not require a compiler. Make sure you have Go installed (version 1.25 or newer is recommended).
 
 ## What Works Today
 
 * **A window or a terminal.** The Mario demo comes as an OpenGL build and as a truecolor terminal build. Both use the same physics, audio, and ECS packages.
-* **A terminal build with no C in it.** With `CGO_ENABLED=0` it's one static binary that runs on a bare Linux server, so you can play it over SSH. On Linux that build has no sound.
+* **A terminal build with no C in it.** With `CGO_ENABLED=0` it needs only Go to build, on Windows too, and gives one static binary that runs on a bare Linux server, so you can play it over SSH. On Linux that build has no sound.
 * **Physics and audio on their own goroutines.** Go's race detector runs in CI.
 * **A live look at Go's runtime.** Press `F3` in the window build to see frame times, GC marks, and the heap, and to change `GOGC` and `GOMEMLIMIT` while you play. The engine allocates nothing per frame itself.
 
