@@ -15,9 +15,11 @@ type TermInput struct {
 	lastSeen       map[glfw.Key]time.Time
 	pressed        map[glfw.Key]bool
 	pendingPressed map[glfw.Key]bool
-	held           map[glfw.Key]bool // tracks keys held down (supported on Windows Console API)
+	held           map[glfw.Key]bool // tracks keys held down (Windows Console API and kitty keyboard protocol)
 	isWindows      bool              // tracks if native windows console events are active
 	focused        bool              // tracks console focus state
+	kitty          bool              // tracks if the terminal reports key releases (kitty keyboard protocol)
+	partial        []byte            // escape sequence cut off at the end of the last read
 }
 
 // KeyPressed returns true if the key was freshly pressed this exact frame.

@@ -24,6 +24,11 @@ type InputSystem struct {
 	scrollX      float64
 	scrollY      float64
 
+	// Set when a press and its release arrive in the same poll. The release is
+	// held back one frame so the press is still seen.
+	keyTapped    [512]bool
+	buttonTapped [8]bool
+
 	// Action mappings
 	actions      map[string][]glfw.Key
 	actionStates map[string]KeyState
@@ -54,11 +59,7 @@ func (is *InputSystem) RegisterCallbacks(window *glfw.Window) {
 		}
 		is.mu.Lock()
 		defer is.mu.Unlock()
-		if action == glfw.Press {
-			is.keys[key] = KeyPressed
-		} else if action == glfw.Release {
-			is.keys[key] = KeyReleased
-		}
+		applyAction(&is.keys[key], &is.keyTapped[key], action)
 	})
 
 	window.SetMouseButtonCallback(func(w *glfw.Window, button glfw.MouseButton, action glfw.Action, mods glfw.ModifierKey) {
@@ -67,11 +68,7 @@ func (is *InputSystem) RegisterCallbacks(window *glfw.Window) {
 		}
 		is.mu.Lock()
 		defer is.mu.Unlock()
-		if action == glfw.Press {
-			is.mouseButtons[button] = KeyPressed
-		} else if action == glfw.Release {
-			is.mouseButtons[button] = KeyReleased
-		}
+		applyAction(&is.mouseButtons[button], &is.buttonTapped[button], action)
 	})
 
 	window.SetCursorPosCallback(func(w *glfw.Window, xpos float64, ypos float64) {
@@ -87,6 +84,34 @@ func (is *InputSystem) RegisterCallbacks(window *glfw.Window) {
 		is.scrollX = xoff
 		is.scrollY = yoff
 	})
+}
+
+// applyAction records a GLFW press or release for one key or button.
+func applyAction(state *KeyState, tapped *bool, action glfw.Action) {
+	switch action {
+	case glfw.Press:
+		*state = KeyPressed
+		*tapped = false
+	case glfw.Release:
+		if *state == KeyPressed {
+			*tapped = true
+		} else {
+			*state = KeyReleased
+		}
+	}
+}
+
+// advance moves one key or button on to its state for the next frame.
+func advance(state *KeyState, tapped *bool) {
+	switch {
+	case *tapped:
+		*state = KeyReleased
+		*tapped = false
+	case *state == KeyPressed:
+		*state = KeyDown
+	case *state == KeyReleased:
+		*state = KeyNone
+	}
 }
 
 // Snapshot returns a copy of the current input state suitable for concurrent read access.
@@ -117,21 +142,11 @@ func (is *InputSystem) PostUpdate() {
 	is.scrollX = 0
 	is.scrollY = 0
 
-	for i, state := range is.keys {
-		switch state {
-		case KeyPressed:
-			is.keys[i] = KeyDown
-		case KeyReleased:
-			is.keys[i] = KeyNone
-		}
+	for i := range is.keys {
+		advance(&is.keys[i], &is.keyTapped[i])
 	}
 
-	for i, state := range is.mouseButtons {
-		switch state {
-		case KeyPressed:
-			is.mouseButtons[i] = KeyDown
-		case KeyReleased:
-			is.mouseButtons[i] = KeyNone
-		}
+	for i := range is.mouseButtons {
+		advance(&is.mouseButtons[i], &is.buttonTapped[i])
 	}
 }

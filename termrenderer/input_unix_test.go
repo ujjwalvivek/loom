@@ -1,0 +1,99 @@
+//go:build !windows
+
+package termrenderer
+
+import (
+	"testing"
+	"time"
+
+	"github.com/go-gl/glfw/v3.3/glfw"
+)
+
+func newTestInput() *TermInput {
+	return &TermInput{
+		lastSeen:       make(map[glfw.Key]time.Time),
+		pressed:        make(map[glfw.Key]bool),
+		pendingPressed: make(map[glfw.Key]bool),
+		held:           make(map[glfw.Key]bool),
+	}
+}
+
+func TestKittyHoldAndRelease(t *testing.T) {
+	ti := newTestInput()
+	ti.feed([]byte("\033[?11u")) // the terminal's answer
+	if !ti.kitty {
+		t.Fatal("kitty mode not detected")
+	}
+
+	ti.feed([]byte("\033[C\033[57441;2u\033[100;2u"))
+	time.Sleep(200 * time.Millisecond) // longer than the fallback's 150ms, before any auto-repeat
+	for _, key := range []glfw.Key{glfw.KeyRight, glfw.KeyLeftShift, glfw.KeyD} {
+		if !ti.KeyDown(key) {
+			t.Errorf("key %d dropped while held", key)
+		}
+	}
+
+	ti.Update()
+	ti.feed([]byte("\033[1;1:2C")) // auto-repeat
+	ti.Update()
+	if ti.KeyPressed(glfw.KeyRight) {
+		t.Error("auto-repeat counted as a new press")
+	}
+	ti.feed([]byte("\033[1;129:3C")) // release, with num lock on
+	if ti.KeyDown(glfw.KeyRight) {
+		t.Error("key still down after release")
+	}
+	ti.feed([]byte("\033[O"))
+	if ti.KeyDown(glfw.KeyD) {
+		t.Error("key still down after losing focus")
+	}
+}
+
+func TestKittyTapBetweenFrames(t *testing.T) {
+	ti := newTestInput()
+	ti.feed([]byte("\033[?11u"))
+	ti.feed([]byte("\033[32u\033[32;1:3u"))
+	ti.Update()
+	if !ti.KeyPressed(glfw.KeySpace) || !ti.KeyDown(glfw.KeySpace) {
+		t.Error("tap not seen")
+	}
+	ti.Update()
+	if ti.KeyDown(glfw.KeySpace) {
+		t.Error("key still down after a tap")
+	}
+}
+
+func TestKittyQuitKeys(t *testing.T) {
+	for seq, want := range map[string]bool{
+		"\033[27u":     true,  // Esc
+		"\033[99;5u":   true,  // Ctrl+C
+		"\033[99;133u": true,  // Ctrl+C, num lock on
+		"\033[99u":     false, // c
+		"\033[99;2u":   false, // Shift+C
+	} {
+		ti := newTestInput()
+		ti.feed([]byte("\033[?11u" + seq))
+		if got := ti.KeyDown(glfw.KeyEscape); got != want {
+			t.Errorf("%q: quit %v, want %v", seq, got, want)
+		}
+	}
+}
+
+func TestPlainTerminal(t *testing.T) {
+	ti := newTestInput()
+	ti.feed([]byte("d \033["))
+	ti.feed([]byte("1;2C\033[3~\033[I\033[O")) // Shift+Right split over two reads, Delete, focus in and out
+	ti.Update()
+	for _, key := range []glfw.Key{glfw.KeyD, glfw.KeySpace, glfw.KeyRight} {
+		if !ti.KeyPressed(key) || !ti.KeyDown(key) {
+			t.Errorf("key %d not seen", key)
+		}
+	}
+	if ti.KeyDown(glfw.KeyEscape) {
+		t.Error("an escape sequence was read as the Esc key")
+	}
+	ti.feed([]byte("\033"))
+	if !ti.KeyDown(glfw.KeyEscape) {
+		t.Error("Esc not seen")
+	}
+}
