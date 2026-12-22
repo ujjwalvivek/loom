@@ -107,10 +107,10 @@ func Run(initialScene Scene, config Config) {
 			showOverlay = !showOverlay
 		}
 
-		stats := ctx.Perf.GetStats()
-
 		// Dynamic GC parameter tuning, only while the overlay is on screen
+		var stats perf.FrameStats
 		if showOverlay {
+			stats = ctx.Perf.GetStats()
 			tuneGC(ctx.Perf, ctx.Input.KeyPressed, stats)
 		}
 
@@ -134,7 +134,7 @@ func Run(initialScene Scene, config Config) {
 		currentScene.Render(ctx)
 
 		if showOverlay {
-			perf.RenderOverlay(ctx.Draw, stats, ctx.Perf.FrameTimes, float32(config.Width), float32(config.Height))
+			perf.RenderOverlay(ctx.Draw, ctx.Perf, stats, loop.TargetFPS, float32(config.Width), float32(config.Height))
 		}
 
 		ctx.Draw.End(float32(glfw.GetTime()))
