@@ -57,7 +57,7 @@ The engine is broken down into small, focused modules under the root directory:
 Go's GC is treated as a tunable engine feature.
 
 * **Non-STW Polling:** GC pause events are captured using `runtime/metrics` and `debug.ReadGCStats`, avoiding the Stop-The-World penalty of `runtime.ReadMemStats`.
-* **Live Tuning:** The debug overlay plots frame times and injects red vertical spikes on the graph exactly when the GC pauses the application. Exposing `debug.SetGCPercent` and `debug.SetMemoryLimit` directly to UI sliders allows developers to visually balance memory consumption against pause latency in real-time.
+* **Live Tuning:** The debug overlay plots frame times and injects red vertical spikes on the graph exactly when the GC pauses the application. Exposing `debug.SetGCPercent` and `debug.SetMemoryLimit` directly to UI sliders allows developers to visually balance memory consumption against pause latency in real-time. Press `F3` to open the overlay, then `F5`/`F6` to lower or raise `GOGC` and `F7`/`F8` to lower or raise `GOMEMLIMIT`.
 
 ## Current Roadmap
 

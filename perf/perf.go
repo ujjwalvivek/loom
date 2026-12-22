@@ -42,11 +42,13 @@ func (ps *PerfSystem) AddFrame(duration float32) {
 }
 
 func (ps *PerfSystem) GetStats() FrameStats {
+	stats := readRuntimeStats()
+	stats.LastPauseMs = float32(ps.GCTel.LastPauseDuration.Seconds()) * 1000.0
 	if ps.count == 0 {
-		return FrameStats{}
+		return stats
 	}
 
-	// 1. Calculate P50 and P99
+	// Calculate P50 and P99
 	activeFrameTimes := make([]float32, ps.count)
 	copy(activeFrameTimes, ps.FrameTimes[:ps.count])
 	sort.Slice(activeFrameTimes, func(i, j int) bool {
@@ -66,11 +68,19 @@ func (ps *PerfSystem) GetStats() FrameStats {
 		fps = 0
 	}
 
-	// 2. Fetch runtime parameters using non-STW metrics API
+	stats.FPS = fps
+	stats.FrameTimeMs = avg
+	stats.P50Ms = p50
+	stats.P99Ms = p99
+	return stats
+}
+
+// readRuntimeStats fetches heap and GC parameters using the non-STW metrics API.
+func readRuntimeStats() FrameStats {
 	const (
 		heapObjectsMetric = "/memory/classes/heap/objects:bytes"
 		gogcMetric        = "/gc/gogc:percent"
-		memlimitMetric    = "/gc/memlimit:bytes"
+		memlimitMetric    = "/gc/gomemlimit:bytes"
 	)
 	samples := make([]metrics.Sample, 3)
 	samples[0].Name = heapObjectsMetric
@@ -95,17 +105,13 @@ func (ps *PerfSystem) GetStats() FrameStats {
 	}
 
 	return FrameStats{
-		FPS:          fps,
-		FrameTimeMs:  avg,
-		P50Ms:        p50,
-		P99Ms:        p99,
-		LastPauseMs:  float32(ps.GCTel.LastPauseDuration.Seconds()) * 1000.0,
 		HeapAllocMB:  heapAlloc,
 		GOGCPercent:  gogc,
 		GOMemLimitMB: memlimit,
 	}
 }
 
+// SetGCTuning applies new GC parameters. A value of 0 or less leaves that parameter unchanged.
 func (ps *PerfSystem) SetGCTuning(gogc int, memLimitBytes int64) {
 	if gogc > 0 {
 		debug.SetGCPercent(gogc)

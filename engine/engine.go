@@ -109,34 +109,9 @@ func Run(initialScene Scene, config Config) {
 
 		stats := ctx.Perf.GetStats()
 
-		// Dynamic GC parameter tuning via arrow keys
-		if ctx.Input.KeyPressed(glfw.KeyUp) {
-			newGOGC := stats.GOGCPercent + 10
-			if newGOGC > 300 {
-				newGOGC = 300
-			}
-			ctx.Perf.SetGCTuning(newGOGC, int64(stats.GOMemLimitMB)*1024*1024)
-		}
-		if ctx.Input.KeyPressed(glfw.KeyDown) {
-			newGOGC := stats.GOGCPercent - 10
-			if newGOGC < 10 {
-				newGOGC = 10
-			}
-			ctx.Perf.SetGCTuning(newGOGC, int64(stats.GOMemLimitMB)*1024*1024)
-		}
-		if ctx.Input.KeyPressed(glfw.KeyRight) {
-			newLimit := stats.GOMemLimitMB + 16
-			if newLimit > 512 {
-				newLimit = 512
-			}
-			ctx.Perf.SetGCTuning(stats.GOGCPercent, int64(newLimit)*1024*1024)
-		}
-		if ctx.Input.KeyPressed(glfw.KeyLeft) {
-			newLimit := stats.GOMemLimitMB - 16
-			if newLimit < 16 {
-				newLimit = 16
-			}
-			ctx.Perf.SetGCTuning(stats.GOGCPercent, int64(newLimit)*1024*1024)
+		// Dynamic GC parameter tuning, only while the overlay is on screen
+		if showOverlay {
+			tuneGC(ctx.Perf, ctx.Input.KeyPressed, stats)
 		}
 
 		// Advance timer
