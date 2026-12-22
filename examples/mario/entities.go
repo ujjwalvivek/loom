@@ -80,6 +80,25 @@ func SpawnGoomba(ctx *engine.Context, pos math.Vec2) *Goomba {
 	return g
 }
 
+// nearestSolid picks the level block whose center is closest to x, so a jump under
+// two blocks bumps the one the player is mostly under.
+func nearestSolid(bodies []physics.BodyState, x float32) (nearest physics.BodyState, ok bool) {
+	best := float32(0)
+	for _, b := range bodies {
+		if b.Entity != 0 {
+			continue // not part of the level
+		}
+		dist := b.Pos.X + b.Size.X/2 - x
+		if dist < 0 {
+			dist = -dist
+		}
+		if !ok || dist < best {
+			nearest, best, ok = b, dist, true
+		}
+	}
+	return nearest, ok
+}
+
 // UpdateEntities ticks physics, custom logic, and query collisions for player and enemies
 func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*Goomba, dt float32) []*Goomba {
 	// 1. Get player position from ECS (copied from physics thread outputs)
@@ -94,7 +113,7 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 	// 2. Process Player Logic
 	if player.Alive && !player.Win {
 		// Query under feet to determine if player is standing on a solid body
-		feetRect := math.Rect{X: playerPos.X + 4, Y: playerPos.Y + 38, W: 24, H: 4}
+		feetRect := math.Rect{X: playerPos.X + 1, Y: playerPos.Y + 38, W: 30, H: 4}
 		bodiesBelow := ctx.Physics.Query(feetRect)
 		player.IsGrounded = false
 		for _, b := range bodiesBelow {
@@ -115,22 +134,18 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 
 		// Head Bump Brick Collision - if moving upwards
 		if player.Velocity.Y < 0 {
-			headRect := math.Rect{X: playerPos.X + 4, Y: playerPos.Y - 4, W: 24, H: 4}
-			bodiesAbove := ctx.Physics.Query(headRect)
-			for _, b := range bodiesAbove {
-				if b.Handle != player.Body && b.Entity == 0 {
-					// Identify grid coordinate
-					gridX := int((b.Pos.X + b.Size.X/2.0) / TileWidth)
-					gridY := int((b.Pos.Y + b.Size.Y/2.0) / TileHeight)
-					
-					if lvl.BumpTile(ctx, gridX, gridY) {
-						player.Coins++
-						player.Score += 200
-					}
-					player.Velocity.Y = 60.0 // bounce head back down slightly
-					player.Jumping = false
-					break
+			headRect := math.Rect{X: playerPos.X + 1, Y: playerPos.Y - 4, W: 30, H: 4}
+			if b, ok := nearestSolid(ctx.Physics.Query(headRect), playerPos.X+16); ok {
+				// Identify grid coordinate
+				gridX := int((b.Pos.X + b.Size.X/2.0) / TileWidth)
+				gridY := int((b.Pos.Y + b.Size.Y/2.0) / TileHeight)
+
+				if lvl.BumpTile(ctx, gridX, gridY) {
+					player.Coins++
+					player.Score += 200
 				}
+				player.Velocity.Y = 60.0 // bounce head back down slightly
+				player.Jumping = false
 			}
 		}
 
