@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/audio"
 )
 
@@ -69,7 +70,7 @@ var (
 )
 
 // Initialize the background procedural music and sequencer transport.
-func SetupMarioAudio(ctx *Context) {
+func SetupMarioAudio(ctx *engine.Context) {
 	// Configure background music playing on a square synth patch for classic 8-bit chiptune
 	bgmPatch := audio.SynthPatch{
 		Wave:        audio.WaveSquare,

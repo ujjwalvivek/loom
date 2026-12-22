@@ -6,22 +6,24 @@ import (
 	"github.com/ujjwalvivek/loom/input"
 	"github.com/ujjwalvivek/loom/perf"
 	"github.com/ujjwalvivek/loom/physics"
-	"github.com/ujjwalvivek/loom/renderer"
 )
 
 type Context struct {
-	Draw    *renderer.RenderSystem
+	Draw    Canvas
+	Camera  *Camera
 	Physics *physics.PhysicsSystem
 	Audio   *audio.AudioSystem
 	Input   *input.InputState
 	ECS     *ecs.World
 	Perf    *perf.PerfSystem
 	Scene   *SceneManager
+	Time    float64 // seconds since the game started
 }
 
-func NewContext(width, height int32) *Context {
+// NewContext sets up everything but Draw, which the front end provides.
+func NewContext() *Context {
 	ctx := &Context{
-		Draw:    renderer.NewRenderSystem(width, height),
+		Camera:  NewCamera(),
 		Physics: physics.NewPhysicsSystem(),
 		Audio:   audio.NewAudioSystem(),
 		ECS:     ecs.NewWorld(),

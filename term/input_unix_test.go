@@ -1,6 +1,6 @@
 //go:build !windows
 
-package termrenderer
+package term
 
 import (
 	"testing"
@@ -9,8 +9,8 @@ import (
 	"github.com/ujjwalvivek/loom/input"
 )
 
-func newTestInput() *TermInput {
-	return &TermInput{
+func newTestKeyboard() *keyboard {
+	return &keyboard{
 		lastSeen:       make(map[input.Key]time.Time),
 		pressed:        make(map[input.Key]bool),
 		pendingPressed: make(map[input.Key]bool),
@@ -19,7 +19,7 @@ func newTestInput() *TermInput {
 }
 
 func TestKittyHoldAndRelease(t *testing.T) {
-	ti := newTestInput()
+	ti := newTestKeyboard()
 	ti.feed([]byte("\033[?11u")) // the terminal's answer
 	if !ti.kitty {
 		t.Fatal("kitty mode not detected")
@@ -50,7 +50,7 @@ func TestKittyHoldAndRelease(t *testing.T) {
 }
 
 func TestKittyTapBetweenFrames(t *testing.T) {
-	ti := newTestInput()
+	ti := newTestKeyboard()
 	ti.feed([]byte("\033[?11u"))
 	ti.feed([]byte("\033[32u\033[32;1:3u"))
 	ti.Update()
@@ -71,7 +71,7 @@ func TestKittyQuitKeys(t *testing.T) {
 		"\033[99u":     false, // c
 		"\033[99;2u":   false, // Shift+C
 	} {
-		ti := newTestInput()
+		ti := newTestKeyboard()
 		ti.feed([]byte("\033[?11u" + seq))
 		if got := ti.KeyDown(input.KeyEscape); got != want {
 			t.Errorf("%q: quit %v, want %v", seq, got, want)
@@ -80,7 +80,7 @@ func TestKittyQuitKeys(t *testing.T) {
 }
 
 func TestPlainTerminal(t *testing.T) {
-	ti := newTestInput()
+	ti := newTestKeyboard()
 	ti.feed([]byte("d \033["))
 	ti.feed([]byte("1;2C\033[3~\033[I\033[O")) // Shift+Right split over two reads, Delete, focus in and out
 	ti.Update()

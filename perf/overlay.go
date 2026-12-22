@@ -3,6 +3,7 @@ package perf
 import (
 	"strconv"
 
+	"github.com/ujjwalvivek/loom/font"
 	loommath "github.com/ujjwalvivek/loom/math"
 )
 
@@ -49,8 +50,8 @@ func RenderOverlay(r OverlayRenderer, ps *PerfSystem, stats FrameStats, targetFP
 	num := func(v float32, decimals int, unit string) []byte {
 		return append(strconv.AppendFloat(scratch[:0], float64(v), 'f', decimals, 32), unit...)
 	}
-	label := func(s string, y float32) { drawText(r, s, left, y, textScale, colDim) }
-	value := func(s []byte, y float32) { drawTextRight(r, s, right, y, textScale, colText) }
+	label := func(s string, y float32) { font.Draw(r, s, left, y, textScale, colDim) }
+	value := func(s []byte, y float32) { font.DrawRight(r, s, right, y, textScale, colText) }
 
 	budget := 1000 / float32(targetFPS)
 
@@ -61,11 +62,11 @@ func RenderOverlay(r OverlayRenderer, ps *PerfSystem, stats FrameStats, targetFP
 		fpsColor = colLate
 	}
 	fps := num(stats.FPS, 0, "")
-	drawText(r, fps, left, y, 6, fpsColor)
-	drawText(r, "FPS", left+textWidth(len(fps), 6)+12, y+28, textScale, colDim)
-	drawText(r, "P50", right-150, y, textScale, colDim)
+	font.Draw(r, fps, left, y, 6, fpsColor)
+	font.Draw(r, "FPS", left+font.TextWidth(len(fps), 6)+12, y+28, textScale, colDim)
+	font.Draw(r, "P50", right-150, y, textScale, colDim)
 	value(num(stats.P50Ms, 1, " MS"), y)
-	drawText(r, "P99", right-150, y+28, textScale, colDim)
+	font.Draw(r, "P99", right-150, y+28, textScale, colDim)
 	value(num(stats.P99Ms, 1, " MS"), y+28)
 
 	// Frame time graph, oldest frame on the left. The dotted line is the target.
@@ -92,13 +93,13 @@ func RenderOverlay(r OverlayRenderer, ps *PerfSystem, stats FrameStats, targetFP
 	for x := float32(0); x < plotW; x += 8 {
 		rect(r, left+x, y+plotH/2-1, 4, 2, colText)
 	}
-	drawTextRight(r, num(2*budget, 1, ""), right, y, textScale, colDim)
-	drawTextRight(r, num(budget, 1, ""), right, y+plotH/2-7, textScale, colText)
-	drawTextRight(r, "0", right, y+plotH-14, textScale, colDim)
+	font.DrawRight(r, num(2*budget, 1, ""), right, y, textScale, colDim)
+	font.DrawRight(r, num(budget, 1, ""), right, y+plotH/2-7, textScale, colText)
+	font.DrawRight(r, "0", right, y+plotH-14, textScale, colDim)
 
 	y += plotH + 12
 	rect(r, left, y, barW, 14, colGC)
-	drawText(r, "LAST GC PAUSE", left+12, y, textScale, colDim)
+	font.Draw(r, "LAST GC PAUSE", left+12, y, textScale, colDim)
 	value(num(stats.LastPauseMs, 2, " MS"), y)
 
 	y += 26
@@ -154,7 +155,7 @@ func drawSlider(r OverlayRenderer, left, right, y float32, downKey, upKey string
 func drawKey(r OverlayRenderer, x, y float32, key string) {
 	rect(r, x, y, keyW, keyH, colBorder)
 	rect(r, x+1, y+1, keyW-2, keyH-4, colWell)
-	drawText(r, key, x+(keyW-textWidth(len(key), textScale))/2, y+4, textScale, colText)
+	font.Draw(r, key, x+(keyW-font.TextWidth(len(key), textScale))/2, y+4, textScale, colText)
 }
 
 // isLate allows for timer jitter, so a steady frame rate does not flicker between colors.

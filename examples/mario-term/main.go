@@ -3,19 +3,12 @@ package main
 import (
 	"fmt"
 	"math"
-	"math/rand"
-	"os"
-	"os/signal"
-	"syscall"
-	"time"
 
-	"github.com/ujjwalvivek/loom/audio"
 	"github.com/ujjwalvivek/loom/ecs"
+	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/input"
-	"github.com/ujjwalvivek/loom/loop"
 	loommath "github.com/ujjwalvivek/loom/math"
-	"github.com/ujjwalvivek/loom/physics"
-	"github.com/ujjwalvivek/loom/termrenderer"
+	"github.com/ujjwalvivek/loom/term"
 )
 
 type GameState int
@@ -26,15 +19,6 @@ const (
 	StateGameOver    GameState = 2
 	StateWin         GameState = 3
 )
-
-// We redefine Context locally to use TermRenderer and TermInput
-type Context struct {
-	Draw    *termrenderer.TermRenderer
-	Input   *termrenderer.TermInput
-	Physics *physics.PhysicsSystem
-	Audio   *audio.AudioSystem
-	ECS     *ecs.World
-}
 
 type MarioScene struct {
 	lvl            *Level
@@ -49,9 +33,7 @@ type MarioScene struct {
 	state          GameState
 }
 
-func (s *MarioScene) Load(ctx *Context) {
-	rand.Seed(time.Now().UnixNano())
-
+func (s *MarioScene) Load(ctx *engine.Context) {
 	s.lvl = NewLevel(ctx)
 
 	s.player = SpawnPlayer(ctx, s.lvl.PlayerSpawn)
@@ -68,7 +50,7 @@ func (s *MarioScene) Load(ctx *Context) {
 	SetupMarioAudio(ctx)
 }
 
-func (s *MarioScene) Update(ctx *Context, dt float32) {
+func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 	switch s.state {
 	case StateStartScreen:
 		s.camX += dt * 80.0
@@ -278,7 +260,7 @@ func (s *MarioScene) Update(ctx *Context, dt float32) {
 	}
 }
 
-func (s *MarioScene) triggerDeath(ctx *Context) {
+func (s *MarioScene) triggerDeath(ctx *engine.Context) {
 	s.player.Alive = false
 	s.player.DeathTimer = 3.0
 	s.player.Velocity = loommath.Vec2{X: 0, Y: -350.0}
@@ -289,10 +271,12 @@ func (s *MarioScene) triggerDeath(ctx *Context) {
 	s.gameOverDelay = 3.0
 }
 
-func (s *MarioScene) Render(ctx *Context) {
+func (s *MarioScene) Render(ctx *engine.Context) {
 	// Terminal is roughly 120x36 columns. We need to downscale standard 1280x720 coordinates!
 	// We'll scale coordinates by dividing them by 10.
 	scale := float32(10.0)
+
+	ctx.Draw.SetUISpace(true)
 
 	// Clear with a dark slate clear color
 	ctx.Draw.Clear(loommath.Color{R: 0.05, G: 0.05, B: 0.1, A: 1.0})
@@ -413,11 +397,9 @@ func (s *MarioScene) Render(ctx *Context) {
 		DrawPixelText(ctx.Draw, "PRESS SPACE TO PLAY", 4, 63, loommath.ColorBlack)
 		DrawPixelText(ctx.Draw, "PRESS SPACE TO PLAY", 3, 62, textColor)
 	}
-
-	ctx.Draw.Present()
 }
 
-func (s *MarioScene) Unload(ctx *Context) {
+func (s *MarioScene) Unload(ctx *engine.Context) {
 	ctx.Audio.StopMusic()
 
 	// Load builds everything again, so take out all it added to physics and the ECS
@@ -431,64 +413,11 @@ func (s *MarioScene) Unload(ctx *Context) {
 }
 
 func main() {
-	// Set terminal window title (cross-platform ANSI escape sequence)
-	fmt.Print("\033]0;Loom Mario Terminal\007")
-
-	// Open the sound device first, so anything it prints comes before the game takes over the screen
-	sound := audio.NewAudioSystem()
-	select {
-	case <-sound.Ready():
-	case <-time.After(2 * time.Second):
-	}
-
-	// Initialize custom terminal engine context
-	// Terminal Width: 120 columns, Height: 36 rows (yielding a 120x72 pixel grid)
-	ctx := &Context{
-		Input:   termrenderer.NewTermInput(),
-		Draw:    termrenderer.NewTermRenderer(120, 36),
-		Physics: physics.NewPhysicsSystem(),
-		Audio:   sound,
-		ECS:     ecs.NewWorld(),
-	}
-
-	defer ctx.Draw.Shutdown()
-	defer ctx.Input.Shutdown()
-
-	physicsClose := make(chan struct{})
-	go ctx.Physics.Start(180, physicsClose)
-	defer close(physicsClose)
-
-	scene := &MarioScene{}
-	scene.Load(ctx)
-
-	// Intercept Ctrl+C
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
-
-	frames := loop.New(60)
-	frames.Reset()
-
-	running := true
-	for running {
-		select {
-		case <-c:
-			running = false
-		default:
-		}
-
-		if ctx.Input.KeyDown(input.KeyEscape) {
-			running = false
-		}
-
-		ctx.Physics.Sync()
-
-		_, dt, _ := frames.Tick()
-		scene.Update(ctx, dt)
-		scene.Render(ctx)
-
-		ctx.Input.Update()
-
-		// Hold 60 FPS to prevent CPU saturation and terminal output buffering
-		frames.Wait()
-	}
+	// One unit is one pixel, two to a character: 120 columns by 36 rows
+	term.Run(&MarioScene{}, engine.Config{
+		Width:     120,
+		Height:    72,
+		Title:     "Loom Mario Terminal",
+		TargetFPS: 60,
+	})
 }

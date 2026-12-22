@@ -5,6 +5,8 @@ import (
 	"math"
 
 	"github.com/go-gl/gl/v3.3-core/gl"
+	"github.com/ujjwalvivek/loom/engine"
+	"github.com/ujjwalvivek/loom/font"
 	loommath "github.com/ujjwalvivek/loom/math"
 )
 
@@ -16,12 +18,13 @@ type SpriteOptions struct {
 	Tint           loommath.Color // multiplies the texture. The zero value leaves it as it is
 }
 
+// RenderSystem is the canvas of a window.
 type RenderSystem struct {
 	width       int32
 	height      int32
 	batcher     *Batcher
 	postfx      *PostFX
-	Camera      *Camera
+	Camera      *engine.Camera
 	solidTex    *Texture
 	radialTex   *Texture
 	noiseTex    *Texture
@@ -33,7 +36,8 @@ type RenderSystem struct {
 	PostFX PostFXSettings
 }
 
-func NewRenderSystem(width, height int32) *RenderSystem {
+// NewRenderSystem needs a current OpenGL context. World positions are seen through camera.
+func NewRenderSystem(width, height int32, camera *engine.Camera) *RenderSystem {
 	// Create a 1x1 solid white texture for drawing solid colored shapes
 	solidTex := GenerateSolidTexture(loommath.Color{R: 1, G: 1, B: 1, A: 1})
 	radialTex := GenerateRadialGradient(256)
@@ -47,8 +51,6 @@ func NewRenderSystem(width, height int32) *RenderSystem {
 
 	batcher := NewBatcher(8192, solidTex)
 	postfx := NewPostFX(width, height)
-	camera := NewCamera()
-	camera.Pos = loommath.Vec2{X: float32(width) / 2.0, Y: float32(height) / 2.0}
 
 	return &RenderSystem{
 		width:       width,
@@ -78,8 +80,9 @@ func (rs *RenderSystem) End(time float32) {
 	rs.postfx.End(time, rs.PostFX)
 }
 
-func (rs *RenderSystem) Update(dt float32) {
-	rs.Camera.Update(dt)
+// Size is the size of the screen in pixels.
+func (rs *RenderSystem) Size() (width, height float32) {
+	return float32(rs.width), float32(rs.height)
 }
 
 func (rs *RenderSystem) Clear(color loommath.Color) {
@@ -143,6 +146,16 @@ func (rs *RenderSystem) Line(a, b loommath.Vec2, color loommath.Color, thickness
 	rs.batcher.DrawQuad(lineQuad(a, b, color, thickness), rs.solidTex.ID, rs.batchShader)
 }
 
+// Text draws one line in the built-in pixel font. Size is the height of the letters.
+func (rs *RenderSystem) Text(text string, pos loommath.Vec2, size float32, color loommath.Color) {
+	font.Draw(rs, text, pos.X, pos.Y, size/font.Height, color)
+}
+
+// TextWidth measures text drawn at a size.
+func (rs *RenderSystem) TextWidth(text string, size float32) float32 {
+	return font.TextWidth(len(text), size/font.Height)
+}
+
 // lineQuad is a thin rectangle from a to b, turned to point from one to the other.
 func lineQuad(a, b loommath.Vec2, color loommath.Color, thickness float32) Quad {
 	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
@@ -173,7 +186,7 @@ func (rs *RenderSystem) SetUISpace(uiSpace bool) {
 
 	if uiSpace {
 		// Centered camera representing static screen coordinates (0 to width, 0 to height)
-		rs.setProjection(&Camera{
+		rs.setProjection(&engine.Camera{
 			Pos:  loommath.Vec2{X: float32(rs.width) / 2.0, Y: float32(rs.height) / 2.0},
 			Zoom: 1.0,
 		})
@@ -182,7 +195,7 @@ func (rs *RenderSystem) SetUISpace(uiSpace bool) {
 	}
 }
 
-func (rs *RenderSystem) setProjection(camera *Camera) {
+func (rs *RenderSystem) setProjection(camera *engine.Camera) {
 	rs.proj = camera.GetProjectionMatrix(float32(rs.width), float32(rs.height))
 	rs.batchShader.Use()
 	rs.batchShader.SetUniformMat4("u_Proj", &rs.proj)

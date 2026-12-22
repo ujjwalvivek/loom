@@ -1,6 +1,6 @@
 //go:build windows
 
-package termrenderer
+package term
 
 import (
 	"os"
@@ -46,11 +46,11 @@ var (
 	procGetAsyncKeyState = user32.NewProc("GetAsyncKeyState")
 )
 
-// NewTermInput sets the terminal to raw mode (to disable echo) and starts the Windows Console API polling loop.
-func NewTermInput() *TermInput {
+// newKeyboard sets the terminal to raw mode (to disable echo) and starts the Windows Console API polling loop.
+func newKeyboard() (*keyboard, error) {
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
 	// Disable ENABLE_VIRTUAL_TERMINAL_INPUT (0x0200) to ensure we receive
@@ -62,7 +62,7 @@ func NewTermInput() *TermInput {
 		windows.SetConsoleMode(handle, mode)
 	}
 
-	ti := &TermInput{
+	ti := &keyboard{
 		oldState:       oldState,
 		lastSeen:       make(map[input.Key]time.Time),
 		pressed:        make(map[input.Key]bool),
@@ -74,15 +74,15 @@ func NewTermInput() *TermInput {
 
 	go ti.poll()
 
-	return ti
+	return ti, nil
 }
 
 // Shutdown restores the terminal state.
-func (ti *TermInput) Shutdown() {
+func (ti *keyboard) Shutdown() {
 	term.Restore(int(os.Stdin.Fd()), ti.oldState)
 }
 
-func (ti *TermInput) poll() {
+func (ti *keyboard) poll() {
 	handle := syscall.Handle(os.Stdin.Fd())
 
 	buffer := make([]INPUT_RECORD, 16)
@@ -203,7 +203,7 @@ func mapVirtualKey(vk uint16) input.Key {
 }
 
 // KeyDown returns true if the key is currently held down.
-func (ti *TermInput) KeyDown(key input.Key) bool {
+func (ti *keyboard) KeyDown(key input.Key) bool {
 	ti.mu.Lock()
 	focused := ti.focused
 	tapped := ti.pressed[key]

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/ujjwalvivek/loom/engine"
 	"github.com/ujjwalvivek/loom/ecs"
 	"github.com/ujjwalvivek/loom/math"
 	"github.com/ujjwalvivek/loom/physics"
@@ -68,7 +69,7 @@ var LevelLayout = []string{
 	`######################################################################################################################################################`,
 }
 
-func NewLevel(ctx *Context) *Level {
+func NewLevel(ctx *engine.Context) *Level {
 	lvl := &Level{
 		GoombaSpawns: make([]math.Vec2, 0),
 		CoinEntities: make(map[math.Vec2]ecs.Entity),
@@ -186,14 +187,14 @@ func NewLevel(ctx *Context) *Level {
 }
 
 // addCollider creates a solid static body and remembers it for Unload
-func (lvl *Level) addCollider(ctx *Context, bounds math.Rect) physics.BodyHandle {
+func (lvl *Level) addCollider(ctx *engine.Context, bounds math.Rect) physics.BodyHandle {
 	handle := ctx.Physics.AddBody(0, bounds, 0x3) // LayerMask 0x3 (collides with 0x1 and 0x2)
 	lvl.colliders = append(lvl.colliders, handle)
 	return handle
 }
 
 // Unload removes the level's colliders from the physics world
-func (lvl *Level) Unload(ctx *Context) {
+func (lvl *Level) Unload(ctx *engine.Context) {
 	for _, handle := range lvl.colliders {
 		ctx.Physics.RemoveBody(handle)
 	}
@@ -218,7 +219,7 @@ func (lvl *Level) Update(dt float32) {
 }
 
 // BumpTile triggers the visual bounce of a block and handles question block loot
-func (lvl *Level) BumpTile(ctx *Context, x, y int) bool {
+func (lvl *Level) BumpTile(ctx *engine.Context, x, y int) bool {
 	if x < 0 || x >= GridCols || y < 0 || y >= GridRows {
 		return false
 	}
