@@ -52,9 +52,9 @@ func SpawnPlayer(ctx *engine.Context, pos math.Vec2) *Player {
 	p.Body = ctx.Physics.AddBody(uint32(e), bounds, 0x1)
 
 	// Add components
-	ctx.ECS.Add(e, ecs.TypePosition, ecs.Position{X: pos.X, Y: pos.Y})
-	ctx.ECS.Add(e, ecs.TypeVelocity, ecs.Velocity{X: 0, Y: 0})
-	ctx.ECS.Add(e, ecs.TypePhysics, ecs.PhysicsBody{Handle: p.Body})
+	ecs.Add(ctx.ECS, e, ecs.Position{X: pos.X, Y: pos.Y})
+	ecs.Add(ctx.ECS, e, ecs.Velocity{X: 0, Y: 0})
+	ecs.Add(ctx.ECS, e, ecs.PhysicsBody{Handle: p.Body})
 
 	return p
 }
@@ -73,9 +73,9 @@ func SpawnGoomba(ctx *engine.Context, pos math.Vec2) *Goomba {
 	bounds := math.Rect{X: pos.X, Y: pos.Y, W: 32, H: 30}
 	g.Body = ctx.Physics.AddBody(uint32(e), bounds, 0x2) // LayerMask 0x2 (does not collide physically with player 0x1)
 
-	ctx.ECS.Add(e, ecs.TypePosition, ecs.Position{X: pos.X, Y: pos.Y})
-	ctx.ECS.Add(e, ecs.TypeVelocity, ecs.Velocity{X: -60.0, Y: 0})
-	ctx.ECS.Add(e, ecs.TypePhysics, ecs.PhysicsBody{Handle: g.Body})
+	ecs.Add(ctx.ECS, e, ecs.Position{X: pos.X, Y: pos.Y})
+	ecs.Add(ctx.ECS, e, ecs.Velocity{X: -60.0, Y: 0})
+	ecs.Add(ctx.ECS, e, ecs.PhysicsBody{Handle: g.Body})
 
 	return g
 }
@@ -102,10 +102,8 @@ func nearestSolid(bodies []physics.BodyState, x float32) (nearest physics.BodySt
 // UpdateEntities ticks physics, custom logic, and query collisions for player and enemies
 func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*Goomba, dt float32) []*Goomba {
 	// 1. Get player position from ECS (copied from physics thread outputs)
-	posVal := ctx.ECS.Get(player.Entity, ecs.TypePosition)
 	var playerPos math.Vec2
-	if posVal != nil {
-		p := posVal.(*ecs.Position)
+	if p := ecs.Get[ecs.Position](ctx.ECS, player.Entity); p != nil {
 		playerPos.X = p.X
 		playerPos.Y = p.Y
 	}
@@ -165,9 +163,7 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 		// Death animation: falling down screen space
 		player.Velocity.Y += 980.0 * dt
 
-		posVal := ctx.ECS.Get(player.Entity, ecs.TypePosition)
-		if posVal != nil {
-			p := posVal.(*ecs.Position)
+		if p := ecs.Get[ecs.Position](ctx.ECS, player.Entity); p != nil {
 			p.Y += player.Velocity.Y * dt
 		}
 	}
@@ -176,11 +172,10 @@ func UpdateEntities(ctx *engine.Context, lvl *Level, player *Player, goombas []*
 	activeGoombas := make([]*Goomba, 0, len(goombas))
 
 	for _, g := range goombas {
-		gPosVal := ctx.ECS.Get(g.Entity, ecs.TypePosition)
-		if gPosVal == nil {
+		gPos := ecs.Get[ecs.Position](ctx.ECS, g.Entity)
+		if gPos == nil {
 			continue
 		}
-		gPos := gPosVal.(*ecs.Position)
 
 		if !g.Alive {
 			g.SquishedTime -= dt

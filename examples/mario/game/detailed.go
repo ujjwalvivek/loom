@@ -74,18 +74,15 @@ func (l detailed) draw(s *MarioScene, ctx *engine.Context) {
 
 	// 3. Draw Goombas
 	for _, g := range s.goombas {
-		gPosVal := ctx.ECS.Get(g.Entity, ecs.TypePosition)
-		if gPosVal == nil {
+		gp := ecs.Get[ecs.Position](ctx.ECS, g.Entity)
+		if gp == nil {
 			continue
 		}
-		gp := gPosVal.(*ecs.Position)
 		l.drawGoomba(ctx.Draw, loommath.Vec2{X: gp.X, Y: gp.Y}, g.Alive)
 	}
 
 	// 4. Draw Player
-	playerPosVal := ctx.ECS.Get(s.player.Entity, ecs.TypePosition)
-	if playerPosVal != nil {
-		p := playerPosVal.(*ecs.Position)
+	if p := ecs.Get[ecs.Position](ctx.ECS, s.player.Entity); p != nil {
 		l.drawMario(ctx.Draw, loommath.Vec2{X: p.X, Y: p.Y}, s.player.Velocity, s.player.FacingLeft)
 	}
 

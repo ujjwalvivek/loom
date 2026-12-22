@@ -1,84 +1,45 @@
 package ecs
 
-import (
-	"sync"
-)
+import "sync"
 
-type CmdType byte
-
-const (
-	CmdDestroy          CmdType = 0
-	CmdAddComponent     CmdType = 1
-	CmdRemoveComponent  CmdType = 2
-)
-
-type EcsCommand struct {
-	Type          CmdType
-	Entity        Entity
-	ComponentType ComponentType
-	Value         interface{}
-}
-
+// CommandBuffer records changes to make later, when nothing goes through the world.
 type CommandBuffer struct {
 	mu       sync.Mutex
-	commands []EcsCommand
+	commands []func(*World)
 }
 
 func NewCommandBuffer() *CommandBuffer {
-	return &CommandBuffer{
-		commands: make([]EcsCommand, 0, 32),
-	}
+	return &CommandBuffer{}
 }
 
-// Add schedules a component addition.
-func (cb *CommandBuffer) Add(entity Entity, t ComponentType, val interface{}) {
+func (cb *CommandBuffer) record(command func(*World)) {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
-	cb.commands = append(cb.commands, EcsCommand{
-		Type:          CmdAddComponent,
-		Entity:        entity,
-		ComponentType: t,
-		Value:         val,
-	})
+	cb.commands = append(cb.commands, command)
 }
 
-// Remove schedules a component removal.
-func (cb *CommandBuffer) Remove(entity Entity, t ComponentType) {
-	cb.mu.Lock()
-	defer cb.mu.Unlock()
-	cb.commands = append(cb.commands, EcsCommand{
-		Type:          CmdRemoveComponent,
-		Entity:        entity,
-		ComponentType: t,
-	})
+// AddLater schedules a component addition.
+func AddLater[T any](cb *CommandBuffer, entity Entity, value T) {
+	cb.record(func(w *World) { Add(w, entity, value) })
+}
+
+// RemoveLater schedules a component removal.
+func RemoveLater[T any](cb *CommandBuffer, entity Entity) {
+	cb.record(func(w *World) { Remove[T](w, entity) })
 }
 
 // Destroy schedules an entity destruction.
 func (cb *CommandBuffer) Destroy(entity Entity) {
-	cb.mu.Lock()
-	defer cb.mu.Unlock()
-	cb.commands = append(cb.commands, EcsCommand{
-		Type:   CmdDestroy,
-		Entity: entity,
-	})
+	cb.record(func(w *World) { w.Destroy(entity) })
 }
 
-// Merge flushes and executes all recorded structural operations sequentially on the World.
+// Merge makes all recorded changes, in order, and empties the buffer.
 func (cb *CommandBuffer) Merge(world *World) {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
-
-	for _, cmd := range cb.commands {
-		switch cmd.Type {
-		case CmdDestroy:
-			world.Destroy(cmd.Entity)
-		case CmdAddComponent:
-			world.Add(cmd.Entity, cmd.ComponentType, cmd.Value)
-		case CmdRemoveComponent:
-			world.Remove(cmd.Entity, cmd.ComponentType)
-		}
+	for i, command := range cb.commands {
+		command(world)
+		cb.commands[i] = nil
 	}
-
-	// Reset list to reuse capacity
 	cb.commands = cb.commands[:0]
 }

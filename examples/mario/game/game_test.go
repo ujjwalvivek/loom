@@ -40,7 +40,7 @@ func TestRestartLeavesNothingBehind(t *testing.T) {
 		if got := bodies(); got != 0 {
 			t.Fatalf("%d bodies left after unload", got)
 		}
-		if ctx.ECS.Get(entity, ecs.TypePosition) != nil {
+		if ecs.Get[ecs.Position](ctx.ECS, entity) != nil {
 			t.Fatal("old player still in the ECS")
 		}
 		s.Load(ctx)
