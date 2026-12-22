@@ -6,6 +6,12 @@ Loom is built directly on top of **OpenGL 3.3** for graphics, **GLFW 3.3** for w
 
 > Since the engine uses OpenGL and GLFW, your system needs to support graphics rendering. On Windows, building the graphical example from source requires a C compiler for GLFW (the release workflow uses MinGW). The pre-built binaries do not require a compiler. Make sure you have Go installed (version 1.25 or newer is recommended).
 
+## Philosophy
+
+Loom is built around **systems talking to each other**.
+
+Physics and audio each run in their own goroutine. The main loop handles input, game code, and rendering, and talks to the other two only through channels: commands go out, and physics snapshots come back. The three share no mutable state. GC is tunable, short-pause, and cooperative. `GOGC` and `GOMEMLIMIT` are first-class knobs exposed in engine config. The perf system marks the frames in which a GC cycle finished on the frame time chart. You can watch the GC respond to tuning in real time.
+
 ## What Works Today
 
 * **A window or a terminal.** The Mario demo comes as an OpenGL build and as a truecolor terminal build. Both use the same physics, audio, and ECS packages.
@@ -14,12 +20,6 @@ Loom is built directly on top of **OpenGL 3.3** for graphics, **GLFW 3.3** for w
 * **A live look at Go's runtime.** Press `F3` in the window build to see frame times, GC marks, and the heap, and to change `GOGC` and `GOMEMLIMIT` while you play. The engine allocates nothing per frame itself.
 
 Not there yet: sprite sheets, a text API for games, gamepads, and one shared game for both front ends. For now the demo exists twice, once per build.
-
-## Philosophy
-
-Loom is built around **systems talking to each other**.
-
-Physics and audio each run in their own goroutine. The main loop handles input, game code, and rendering, and talks to the other two only through channels: commands go out, and physics snapshots come back. The three share no mutable state. GC is tunable, short-pause, and cooperative. `GOGC` and `GOMEMLIMIT` are first-class knobs exposed in engine config. The perf system marks the frames in which a GC cycle finished on the frame time chart. You can watch the GC respond to tuning in real time.
 
 ## Engine Architecture & Features
 
