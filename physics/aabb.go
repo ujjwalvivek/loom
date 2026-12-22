@@ -15,6 +15,9 @@ type Body struct {
 	Velocity  loommath.Vec2
 	LayerMask uint32
 	Active    bool
+
+	moves    bool // was ever given a velocity, unlike the level around it
+	touching Contacts
 }
 
 // Skin is how far two boxes can overlap and still count as only touching. It

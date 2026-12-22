@@ -26,11 +26,21 @@ type PhysicsCommand struct {
 	LayerMask uint32
 }
 
+// Contacts are the sides on which a body rests against another one it collides with.
+type Contacts struct {
+	Left, Right, Above, Below bool
+}
+
 type BodyState struct {
 	Handle BodyHandle
 	Entity uint32
 	Pos    loommath.Vec2
 	Size   loommath.Vec2
+
+	// Velocity is what is left after the last step: zero into anything it hit.
+	Velocity loommath.Vec2
+	// Touching is only filled in for bodies that were given a velocity at some point.
+	Touching Contacts
 }
 
 type PhysicsState struct {
@@ -131,6 +141,18 @@ func (ps *PhysicsSystem) Query(rect loommath.Rect) []BodyState {
 	return results
 }
 
+// Body returns the latest state of one body, and false if there is none yet.
+func (ps *PhysicsSystem) Body(handle BodyHandle) (BodyState, bool) {
+	if ps.currentState != nil {
+		for _, body := range ps.currentState.Bodies {
+			if body.Handle == handle {
+				return body, true
+			}
+		}
+	}
+	return BodyState{}, false
+}
+
 func (ps *PhysicsSystem) Start(fps int, closeChan chan struct{}) {
 	w := newWorld()
 
@@ -172,6 +194,9 @@ func (ps *PhysicsSystem) publish(w *world) {
 			Entity: b.Entity,
 			Pos:    loommath.Vec2{X: b.Bounds.X, Y: b.Bounds.Y},
 			Size:   loommath.Vec2{X: b.Bounds.W, Y: b.Bounds.H},
+
+			Velocity: b.Velocity,
+			Touching: b.touching,
 		})
 	}
 
@@ -198,6 +223,7 @@ func (ps *PhysicsSystem) processCommands(w *world) {
 			case CmdSetVelocity:
 				if b, ok := w.byHandle[cmd.Handle]; ok {
 					b.Velocity = cmd.Velocity
+					b.moves = true
 				}
 			case CmdSetPosition:
 				if b, ok := w.byHandle[cmd.Handle]; ok {

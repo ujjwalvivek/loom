@@ -6,6 +6,9 @@ import (
 	loommath "github.com/ujjwalvivek/loom/math"
 )
 
+// contactGap is how close two boxes have to be to count as touching.
+const contactGap = 0.05
+
 // world is the simulation state owned by the physics goroutine.
 type world struct {
 	bodies   []*Body // in the order they were added, so every run resolves them the same way
@@ -51,6 +54,45 @@ func (w *world) step(dt float32) {
 		w.move(body, dt)
 		w.depenetrate(body)
 	}
+
+	// Once everything is where it ends up
+	for _, body := range w.bodies {
+		if body.moves {
+			body.touching = w.contacts(body)
+		}
+	}
+}
+
+// contacts finds the sides on which a body rests against others.
+func (w *world) contacts(body *Body) Contacts {
+	a := body.Bounds
+	w.nearby = w.grid.Query(loommath.Rect{
+		X: a.X - contactGap,
+		Y: a.Y - contactGap,
+		W: a.W + 2*contactGap,
+		H: a.H + 2*contactGap,
+	}, w.nearby)
+
+	var c Contacts
+	for _, handle := range w.nearby {
+		other := w.byHandle[handle]
+		if !collides(body, other) {
+			continue
+		}
+		b := other.Bounds
+		// How far the boxes share a row and a column. Sharing only a corner is no contact.
+		sharedX := minF(a.X+a.W, b.X+b.W) - maxF(a.X, b.X)
+		sharedY := minF(a.Y+a.H, b.Y+b.H) - maxF(a.Y, b.Y)
+		if sharedY > Skin {
+			c.Left = c.Left || absF(a.X-(b.X+b.W)) <= contactGap
+			c.Right = c.Right || absF(b.X-(a.X+a.W)) <= contactGap
+		}
+		if sharedX > Skin {
+			c.Above = c.Above || absF(a.Y-(b.Y+b.H)) <= contactGap
+			c.Below = c.Below || absF(b.Y-(a.Y+a.H)) <= contactGap
+		}
+	}
+	return c
 }
 
 // move sweeps a body through dt, sliding it along whatever it hits.
