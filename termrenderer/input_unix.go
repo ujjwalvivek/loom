@@ -3,11 +3,27 @@
 package termrenderer
 
 import (
+	"bytes"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-gl/glfw/v3.3/glfw"
 	"golang.org/x/term"
+)
+
+const (
+	// Ask for the kitty keyboard protocol, which reports key releases: push flags
+	// 1 (escape codes), 2 (event types) and 8 (all keys), then query what is active.
+	// Terminals without it ignore this and never answer. Focus reports let us drop
+	// held keys when the window loses focus and their release goes elsewhere.
+	keyboardOn  = "\033[>11u\033[?u\033[?1004h"
+	keyboardOff = "\033[?1004l\033[<u"
+
+	kittyEventTypes = 2
+	kittyRelease    = 3
+	kittyModCtrl    = 4
 )
 
 // NewTermInput sets the terminal to raw mode and starts the input polling loop.
@@ -27,6 +43,8 @@ func NewTermInput() *TermInput {
 		focused:        true,
 	}
 
+	os.Stdout.WriteString(keyboardOn)
+
 	go ti.poll()
 
 	return ti
@@ -34,6 +52,7 @@ func NewTermInput() *TermInput {
 
 // Shutdown restores the terminal state.
 func (ti *TermInput) Shutdown() {
+	os.Stdout.WriteString(keyboardOff)
 	term.Restore(int(os.Stdin.Fd()), ti.oldState)
 }
 
@@ -47,70 +66,145 @@ func (ti *TermInput) poll() {
 		}
 
 		ti.mu.Lock()
-		now := time.Now()
-
-		registerKey := func(key glfw.Key) {
-			if key != 0 {
-				if time.Since(ti.lastSeen[key]) > 150*time.Millisecond {
-					ti.pendingPressed[key] = true
-				}
-				ti.lastSeen[key] = now
-			}
-		}
-
-		i := 0
-		for i < n {
-			if buf[i] == 27 { // Escape sequence or ESC key
-				if i+2 < n && buf[i+1] == '[' {
-					var key glfw.Key
-					switch buf[i+2] {
-					case 'A':
-						key = glfw.KeyUp
-					case 'B':
-						key = glfw.KeyDown
-					case 'C':
-						key = glfw.KeyRight
-					case 'D':
-						key = glfw.KeyLeft
-					}
-					if key != 0 {
-						registerKey(key)
-						i += 3
-						continue
-					}
-				}
-				// Standalone ESC
-				registerKey(glfw.KeyEscape)
-				i++
-			} else {
-				var key glfw.Key
-				switch buf[i] {
-				case 'w', 'W':
-					key = glfw.KeyW
-				case 'a', 'A':
-					key = glfw.KeyA
-				case 's', 'S':
-					key = glfw.KeyS
-				case 'd', 'D':
-					key = glfw.KeyD
-				case ' ':
-					key = glfw.KeySpace
-				case '\r', '\n':
-					key = glfw.KeyEnter
-				case 3: // Ctrl+C
-					key = glfw.KeyEscape
-				}
-				registerKey(key)
-				i++
-			}
-		}
+		ti.feed(buf[:n])
 		ti.mu.Unlock()
 	}
+}
+
+// feed decodes raw terminal input. Call it with mu held.
+func (ti *TermInput) feed(data []byte) {
+	if len(ti.partial) > 0 {
+		data = append(ti.partial, data...)
+		ti.partial = nil
+	}
+
+	for len(data) > 0 {
+		if !bytes.HasPrefix(data, []byte("\033[")) {
+			ti.seen(legacyKey(data[0]))
+			data = data[1:]
+			continue
+		}
+
+		// Escape sequence: parameters, then one final byte
+		end := bytes.IndexFunc(data[2:], func(r rune) bool { return r >= '@' && r <= '~' })
+		if end < 0 {
+			if len(data) < 64 {
+				ti.partial = append([]byte(nil), data...)
+			}
+			return
+		}
+		ti.sequence(string(data[2:2+end]), data[2+end])
+		data = data[2+end+1:]
+	}
+}
+
+// sequence handles one complete escape sequence, ignoring those that are not keys.
+func (ti *TermInput) sequence(params string, final byte) {
+	switch final {
+	case 'O': // Focus lost
+		clear(ti.held)
+		return
+	case 'u':
+		if flags, ok := strings.CutPrefix(params, "?"); ok {
+			// Answer to our query
+			n, _ := strconv.Atoi(flags)
+			ti.kitty = n&kittyEventTypes != 0
+			return
+		}
+	}
+
+	// key[:alternates];modifiers[:event]
+	code, rest, _ := strings.Cut(params, ";")
+	mods, _, _ := strings.Cut(rest, ";")
+	mods, event, _ := strings.Cut(mods, ":")
+
+	var key glfw.Key
+	switch final {
+	case 'A':
+		key = glfw.KeyUp
+	case 'B':
+		key = glfw.KeyDown
+	case 'C':
+		key = glfw.KeyRight
+	case 'D':
+		key = glfw.KeyLeft
+	case 'u':
+		code, _, _ = strings.Cut(code, ":")
+		n, _ := strconv.Atoi(code)
+		mod, _ := strconv.Atoi(mods)
+		if n == 'c' && mod > 0 && (mod-1)&kittyModCtrl != 0 {
+			// Ctrl+C no longer arrives as a plain byte
+			n = 27
+		}
+		key = kittyKey(n)
+	}
+	if key == 0 {
+		return
+	}
+
+	if !ti.kitty {
+		ti.seen(key)
+	} else if event == strconv.Itoa(kittyRelease) {
+		ti.held[key] = false
+	} else {
+		if !ti.held[key] {
+			ti.pendingPressed[key] = true
+		}
+		ti.held[key] = true
+	}
+}
+
+// seen registers a key on a terminal that only reports presses and auto-repeat.
+func (ti *TermInput) seen(key glfw.Key) {
+	if key == 0 {
+		return
+	}
+	if time.Since(ti.lastSeen[key]) > 150*time.Millisecond {
+		ti.pendingPressed[key] = true
+	}
+	ti.lastSeen[key] = time.Now()
+}
+
+func legacyKey(b byte) glfw.Key {
+	switch b {
+	case 'w', 'W':
+		return glfw.KeyW
+	case 'a', 'A':
+		return glfw.KeyA
+	case 's', 'S':
+		return glfw.KeyS
+	case 'd', 'D':
+		return glfw.KeyD
+	case ' ':
+		return glfw.KeySpace
+	case '\r', '\n':
+		return glfw.KeyEnter
+	case 3, 27: // Ctrl+C, ESC
+		return glfw.KeyEscape
+	}
+	return 0
+}
+
+func kittyKey(code int) glfw.Key {
+	switch code {
+	case 57441:
+		return glfw.KeyLeftShift
+	case 57447:
+		return glfw.KeyRightShift
+	}
+	if code > 0 && code < 128 {
+		return legacyKey(byte(code))
+	}
+	return 0
 }
 
 // KeyDown returns true if the key is currently held down.
 func (ti *TermInput) KeyDown(key glfw.Key) bool {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
+	if ti.kitty {
+		// pressed covers a tap that went down and up between two frames
+		return ti.held[key] || ti.pressed[key]
+	}
 	return time.Since(ti.lastSeen[key]) < 150*time.Millisecond
 }

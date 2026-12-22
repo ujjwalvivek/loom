@@ -206,10 +206,15 @@ func mapVirtualKey(vk uint16) glfw.Key {
 func (ti *TermInput) KeyDown(key glfw.Key) bool {
 	ti.mu.Lock()
 	focused := ti.focused
+	tapped := ti.pressed[key]
 	ti.mu.Unlock()
 
 	if !focused {
 		return false
+	}
+	// A tap shorter than a frame is already up again by the time we ask for its state
+	if tapped {
+		return true
 	}
 
 	vk := glfwToWindowsVk(key)
