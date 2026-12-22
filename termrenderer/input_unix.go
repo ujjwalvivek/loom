@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
+	"github.com/ujjwalvivek/loom/input"
 	"golang.org/x/term"
 )
 
@@ -35,10 +35,10 @@ func NewTermInput() *TermInput {
 
 	ti := &TermInput{
 		oldState:       oldState,
-		lastSeen:       make(map[glfw.Key]time.Time),
-		pressed:        make(map[glfw.Key]bool),
-		pendingPressed: make(map[glfw.Key]bool),
-		held:           make(map[glfw.Key]bool),
+		lastSeen:       make(map[input.Key]time.Time),
+		pressed:        make(map[input.Key]bool),
+		pendingPressed: make(map[input.Key]bool),
+		held:           make(map[input.Key]bool),
 		isWindows:      false,
 		focused:        true,
 	}
@@ -118,16 +118,16 @@ func (ti *TermInput) sequence(params string, final byte) {
 	mods, _, _ := strings.Cut(rest, ";")
 	mods, event, _ := strings.Cut(mods, ":")
 
-	var key glfw.Key
+	var key input.Key
 	switch final {
 	case 'A':
-		key = glfw.KeyUp
+		key = input.KeyUp
 	case 'B':
-		key = glfw.KeyDown
+		key = input.KeyDown
 	case 'C':
-		key = glfw.KeyRight
+		key = input.KeyRight
 	case 'D':
-		key = glfw.KeyLeft
+		key = input.KeyLeft
 	case 'u':
 		code, _, _ = strings.Cut(code, ":")
 		n, _ := strconv.Atoi(code)
@@ -155,7 +155,7 @@ func (ti *TermInput) sequence(params string, final byte) {
 }
 
 // seen registers a key on a terminal that only reports presses and auto-repeat.
-func (ti *TermInput) seen(key glfw.Key) {
+func (ti *TermInput) seen(key input.Key) {
 	if key == 0 {
 		return
 	}
@@ -165,32 +165,32 @@ func (ti *TermInput) seen(key glfw.Key) {
 	ti.lastSeen[key] = time.Now()
 }
 
-func legacyKey(b byte) glfw.Key {
+func legacyKey(b byte) input.Key {
 	switch b {
 	case 'w', 'W':
-		return glfw.KeyW
+		return input.KeyW
 	case 'a', 'A':
-		return glfw.KeyA
+		return input.KeyA
 	case 's', 'S':
-		return glfw.KeyS
+		return input.KeyS
 	case 'd', 'D':
-		return glfw.KeyD
+		return input.KeyD
 	case ' ':
-		return glfw.KeySpace
+		return input.KeySpace
 	case '\r', '\n':
-		return glfw.KeyEnter
+		return input.KeyEnter
 	case 3, 27: // Ctrl+C, ESC
-		return glfw.KeyEscape
+		return input.KeyEscape
 	}
 	return 0
 }
 
-func kittyKey(code int) glfw.Key {
+func kittyKey(code int) input.Key {
 	switch code {
 	case 57441:
-		return glfw.KeyLeftShift
+		return input.KeyLeftShift
 	case 57447:
-		return glfw.KeyRightShift
+		return input.KeyRightShift
 	}
 	if code > 0 && code < 128 {
 		return legacyKey(byte(code))
@@ -199,7 +199,7 @@ func kittyKey(code int) glfw.Key {
 }
 
 // KeyDown returns true if the key is currently held down.
-func (ti *TermInput) KeyDown(key glfw.Key) bool {
+func (ti *TermInput) KeyDown(key input.Key) bool {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
 	if ti.kitty {

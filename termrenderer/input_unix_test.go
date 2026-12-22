@@ -6,15 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
+	"github.com/ujjwalvivek/loom/input"
 )
 
 func newTestInput() *TermInput {
 	return &TermInput{
-		lastSeen:       make(map[glfw.Key]time.Time),
-		pressed:        make(map[glfw.Key]bool),
-		pendingPressed: make(map[glfw.Key]bool),
-		held:           make(map[glfw.Key]bool),
+		lastSeen:       make(map[input.Key]time.Time),
+		pressed:        make(map[input.Key]bool),
+		pendingPressed: make(map[input.Key]bool),
+		held:           make(map[input.Key]bool),
 	}
 }
 
@@ -27,7 +27,7 @@ func TestKittyHoldAndRelease(t *testing.T) {
 
 	ti.feed([]byte("\033[C\033[57441;2u\033[100;2u"))
 	time.Sleep(200 * time.Millisecond) // longer than the fallback's 150ms, before any auto-repeat
-	for _, key := range []glfw.Key{glfw.KeyRight, glfw.KeyLeftShift, glfw.KeyD} {
+	for _, key := range []input.Key{input.KeyRight, input.KeyLeftShift, input.KeyD} {
 		if !ti.KeyDown(key) {
 			t.Errorf("key %d dropped while held", key)
 		}
@@ -36,15 +36,15 @@ func TestKittyHoldAndRelease(t *testing.T) {
 	ti.Update()
 	ti.feed([]byte("\033[1;1:2C")) // auto-repeat
 	ti.Update()
-	if ti.KeyPressed(glfw.KeyRight) {
+	if ti.KeyPressed(input.KeyRight) {
 		t.Error("auto-repeat counted as a new press")
 	}
 	ti.feed([]byte("\033[1;129:3C")) // release, with num lock on
-	if ti.KeyDown(glfw.KeyRight) {
+	if ti.KeyDown(input.KeyRight) {
 		t.Error("key still down after release")
 	}
 	ti.feed([]byte("\033[O"))
-	if ti.KeyDown(glfw.KeyD) {
+	if ti.KeyDown(input.KeyD) {
 		t.Error("key still down after losing focus")
 	}
 }
@@ -54,11 +54,11 @@ func TestKittyTapBetweenFrames(t *testing.T) {
 	ti.feed([]byte("\033[?11u"))
 	ti.feed([]byte("\033[32u\033[32;1:3u"))
 	ti.Update()
-	if !ti.KeyPressed(glfw.KeySpace) || !ti.KeyDown(glfw.KeySpace) {
+	if !ti.KeyPressed(input.KeySpace) || !ti.KeyDown(input.KeySpace) {
 		t.Error("tap not seen")
 	}
 	ti.Update()
-	if ti.KeyDown(glfw.KeySpace) {
+	if ti.KeyDown(input.KeySpace) {
 		t.Error("key still down after a tap")
 	}
 }
@@ -73,7 +73,7 @@ func TestKittyQuitKeys(t *testing.T) {
 	} {
 		ti := newTestInput()
 		ti.feed([]byte("\033[?11u" + seq))
-		if got := ti.KeyDown(glfw.KeyEscape); got != want {
+		if got := ti.KeyDown(input.KeyEscape); got != want {
 			t.Errorf("%q: quit %v, want %v", seq, got, want)
 		}
 	}
@@ -84,16 +84,16 @@ func TestPlainTerminal(t *testing.T) {
 	ti.feed([]byte("d \033["))
 	ti.feed([]byte("1;2C\033[3~\033[I\033[O")) // Shift+Right split over two reads, Delete, focus in and out
 	ti.Update()
-	for _, key := range []glfw.Key{glfw.KeyD, glfw.KeySpace, glfw.KeyRight} {
+	for _, key := range []input.Key{input.KeyD, input.KeySpace, input.KeyRight} {
 		if !ti.KeyPressed(key) || !ti.KeyDown(key) {
 			t.Errorf("key %d not seen", key)
 		}
 	}
-	if ti.KeyDown(glfw.KeyEscape) {
+	if ti.KeyDown(input.KeyEscape) {
 		t.Error("an escape sequence was read as the Esc key")
 	}
 	ti.feed([]byte("\033"))
-	if !ti.KeyDown(glfw.KeyEscape) {
+	if !ti.KeyDown(input.KeyEscape) {
 		t.Error("Esc not seen")
 	}
 }

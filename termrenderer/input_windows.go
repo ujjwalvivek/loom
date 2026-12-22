@@ -8,7 +8,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
+	"github.com/ujjwalvivek/loom/input"
 	"golang.org/x/sys/windows"
 	"golang.org/x/term"
 )
@@ -64,10 +64,10 @@ func NewTermInput() *TermInput {
 
 	ti := &TermInput{
 		oldState:       oldState,
-		lastSeen:       make(map[glfw.Key]time.Time),
-		pressed:        make(map[glfw.Key]bool),
-		pendingPressed: make(map[glfw.Key]bool),
-		held:           make(map[glfw.Key]bool),
+		lastSeen:       make(map[input.Key]time.Time),
+		pressed:        make(map[input.Key]bool),
+		pendingPressed: make(map[input.Key]bool),
+		held:           make(map[input.Key]bool),
 		isWindows:      true,
 		focused:        true,
 	}
@@ -111,7 +111,7 @@ func (ti *TermInput) poll() {
 			} else if rec.EventType == KEY_EVENT {
 				keyEvent := (*KEY_EVENT_RECORD)(unsafe.Pointer(&rec.Event[0]))
 				key := getGlfwKey(keyEvent.VirtualKeyCode, keyEvent.UnicodeChar)
-				
+
 				if key != 0 {
 					isDown := keyEvent.KeyDown != 0
 					if isDown {
@@ -144,7 +144,7 @@ const (
 	VK_DOWN   = 0x28
 )
 
-func getGlfwKey(vk uint16, char uint16) glfw.Key {
+func getGlfwKey(vk uint16, char uint16) input.Key {
 	if vk != 0 {
 		key := mapVirtualKey(vk)
 		if key != 0 {
@@ -154,56 +154,56 @@ func getGlfwKey(vk uint16, char uint16) glfw.Key {
 	if char != 0 {
 		switch char {
 		case 'w', 'W':
-			return glfw.KeyW
+			return input.KeyW
 		case 'a', 'A':
-			return glfw.KeyA
+			return input.KeyA
 		case 's', 'S':
-			return glfw.KeyS
+			return input.KeyS
 		case 'd', 'D':
-			return glfw.KeyD
+			return input.KeyD
 		case ' ':
-			return glfw.KeySpace
+			return input.KeySpace
 		case 27: // ESC
-			return glfw.KeyEscape
+			return input.KeyEscape
 		case 13, 10: // Enter / LF
-			return glfw.KeyEnter
+			return input.KeyEnter
 		}
 	}
 	return 0
 }
 
-func mapVirtualKey(vk uint16) glfw.Key {
+func mapVirtualKey(vk uint16) input.Key {
 	switch vk {
 	case 0x57: // 'W'
-		return glfw.KeyW
+		return input.KeyW
 	case 0x41: // 'A'
-		return glfw.KeyA
+		return input.KeyA
 	case 0x53: // 'S'
-		return glfw.KeyS
+		return input.KeyS
 	case 0x44: // 'D'
-		return glfw.KeyD
+		return input.KeyD
 	case VK_SPACE:
-		return glfw.KeySpace
+		return input.KeySpace
 	case VK_RETURN:
-		return glfw.KeyEnter
+		return input.KeyEnter
 	case VK_ESCAPE:
-		return glfw.KeyEscape
+		return input.KeyEscape
 	case VK_LEFT:
-		return glfw.KeyLeft
+		return input.KeyLeft
 	case VK_UP:
-		return glfw.KeyUp
+		return input.KeyUp
 	case VK_RIGHT:
-		return glfw.KeyRight
+		return input.KeyRight
 	case VK_DOWN:
-		return glfw.KeyDown
+		return input.KeyDown
 	case VK_SHIFT, VK_LSHIFT, VK_RSHIFT:
-		return glfw.KeyLeftShift
+		return input.KeyLeftShift
 	}
 	return 0
 }
 
 // KeyDown returns true if the key is currently held down.
-func (ti *TermInput) KeyDown(key glfw.Key) bool {
+func (ti *TermInput) KeyDown(key input.Key) bool {
 	ti.mu.Lock()
 	focused := ti.focused
 	tapped := ti.pressed[key]
@@ -228,31 +228,31 @@ func (ti *TermInput) KeyDown(key glfw.Key) bool {
 	return (r1 & 0x8000) != 0
 }
 
-func glfwToWindowsVk(key glfw.Key) int {
+func glfwToWindowsVk(key input.Key) int {
 	switch key {
-	case glfw.KeyW:
+	case input.KeyW:
 		return 0x57
-	case glfw.KeyA:
+	case input.KeyA:
 		return 0x41
-	case glfw.KeyS:
+	case input.KeyS:
 		return 0x53
-	case glfw.KeyD:
+	case input.KeyD:
 		return 0x44
-	case glfw.KeySpace:
+	case input.KeySpace:
 		return 0x20
-	case glfw.KeyEnter:
+	case input.KeyEnter:
 		return 0x0D
-	case glfw.KeyEscape:
+	case input.KeyEscape:
 		return 0x1B
-	case glfw.KeyLeft:
+	case input.KeyLeft:
 		return 0x25
-	case glfw.KeyUp:
+	case input.KeyUp:
 		return 0x26
-	case glfw.KeyRight:
+	case input.KeyRight:
 		return 0x27
-	case glfw.KeyDown:
+	case input.KeyDown:
 		return 0x28
-	case glfw.KeyLeftShift, glfw.KeyRightShift:
+	case input.KeyLeftShift, input.KeyRightShift:
 		return 0x10 // VK_SHIFT
 	}
 	return 0

@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
+	"github.com/ujjwalvivek/loom/input"
 	"golang.org/x/term"
 )
 
@@ -12,23 +12,22 @@ import (
 type TermInput struct {
 	mu             sync.Mutex
 	oldState       *term.State
-	lastSeen       map[glfw.Key]time.Time
-	pressed        map[glfw.Key]bool
-	pendingPressed map[glfw.Key]bool
-	held           map[glfw.Key]bool // tracks keys held down (Windows Console API and kitty keyboard protocol)
-	isWindows      bool              // tracks if native windows console events are active
-	focused        bool              // tracks console focus state
-	kitty          bool              // tracks if the terminal reports key releases (kitty keyboard protocol)
-	partial        []byte            // escape sequence cut off at the end of the last read
+	lastSeen       map[input.Key]time.Time
+	pressed        map[input.Key]bool
+	pendingPressed map[input.Key]bool
+	held           map[input.Key]bool // tracks keys held down (Windows Console API and kitty keyboard protocol)
+	isWindows      bool               // tracks if native windows console events are active
+	focused        bool               // tracks console focus state
+	kitty          bool               // tracks if the terminal reports key releases (kitty keyboard protocol)
+	partial        []byte             // escape sequence cut off at the end of the last read
 }
 
 // KeyPressed returns true if the key was freshly pressed this exact frame.
-func (ti *TermInput) KeyPressed(key glfw.Key) bool {
+func (ti *TermInput) KeyPressed(key input.Key) bool {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
 	return ti.pressed[key]
 }
-
 
 // Update swaps the pending inputs to the active pressed state and resets pending.
 // Call this at the end of the game loop tick.
@@ -47,5 +46,5 @@ func (ti *TermInput) Update() {
 		}
 	}
 	// Clear pending pressed map
-	ti.pendingPressed = make(map[glfw.Key]bool)
+	ti.pendingPressed = make(map[input.Key]bool)
 }

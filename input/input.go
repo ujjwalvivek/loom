@@ -1,18 +1,14 @@
 package input
 
-import (
-	"sync"
-
-	"github.com/go-gl/glfw/v3.3/glfw"
-)
+import "sync"
 
 type KeyState byte
 
 const (
-	KeyNone     KeyState = 0
-	KeyDown     KeyState = 1 // Key is held down (second frame onwards)
-	KeyPressed  KeyState = 2 // Key was pressed this frame
-	KeyReleased KeyState = 3 // Key was released this frame
+	StateNone     KeyState = 0
+	StateDown     KeyState = 1 // Key is held down (second frame onwards)
+	StatePressed  KeyState = 2 // Key was pressed this frame
+	StateReleased KeyState = 3 // Key was released this frame
 )
 
 type InputSystem struct {
@@ -30,7 +26,7 @@ type InputSystem struct {
 	buttonTapped [8]bool
 
 	// Action mappings
-	actions      map[string][]glfw.Key
+	actions      map[string][]Key
 	actionStates map[string]KeyState
 }
 
@@ -46,58 +42,56 @@ type InputState struct {
 
 func NewInputSystem() *InputSystem {
 	return &InputSystem{
-		actions:      make(map[string][]glfw.Key),
+		actions:      make(map[string][]Key),
 		actionStates: make(map[string]KeyState),
 	}
 }
 
-// RegisterCallbacks links input listener routines to the GLFW window context.
-func (is *InputSystem) RegisterCallbacks(window *glfw.Window) {
-	window.SetKeyCallback(func(w *glfw.Window, key glfw.Key, scancode int, action glfw.Action, mods glfw.ModifierKey) {
-		if key < 0 || int(key) >= len(is.keys) {
-			return
-		}
-		is.mu.Lock()
-		defer is.mu.Unlock()
-		applyAction(&is.keys[key], &is.keyTapped[key], action)
-	})
-
-	window.SetMouseButtonCallback(func(w *glfw.Window, button glfw.MouseButton, action glfw.Action, mods glfw.ModifierKey) {
-		if button < 0 || int(button) >= len(is.mouseButtons) {
-			return
-		}
-		is.mu.Lock()
-		defer is.mu.Unlock()
-		applyAction(&is.mouseButtons[button], &is.buttonTapped[button], action)
-	})
-
-	window.SetCursorPosCallback(func(w *glfw.Window, xpos float64, ypos float64) {
-		is.mu.Lock()
-		defer is.mu.Unlock()
-		is.mouseX = xpos
-		is.mouseY = ypos
-	})
-
-	window.SetScrollCallback(func(w *glfw.Window, xoff float64, yoff float64) {
-		is.mu.Lock()
-		defer is.mu.Unlock()
-		is.scrollX = xoff
-		is.scrollY = yoff
-	})
+// SetKey records a key going down or up. Front ends call it as events arrive.
+func (is *InputSystem) SetKey(key Key, down bool) {
+	if key < 0 || int(key) >= len(is.keys) {
+		return
+	}
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	record(&is.keys[key], &is.keyTapped[key], down)
 }
 
-// applyAction records a GLFW press or release for one key or button.
-func applyAction(state *KeyState, tapped *bool, action glfw.Action) {
-	switch action {
-	case glfw.Press:
-		*state = KeyPressed
+// SetMouseButton records a mouse button going down or up.
+func (is *InputSystem) SetMouseButton(button MouseButton, down bool) {
+	if button < 0 || int(button) >= len(is.mouseButtons) {
+		return
+	}
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	record(&is.mouseButtons[button], &is.buttonTapped[button], down)
+}
+
+// SetMousePos records the cursor position.
+func (is *InputSystem) SetMousePos(x, y float64) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.mouseX = x
+	is.mouseY = y
+}
+
+// SetScroll records the mouse wheel movement of this frame.
+func (is *InputSystem) SetScroll(x, y float64) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.scrollX = x
+	is.scrollY = y
+}
+
+// record notes a press or release of one key or button.
+func record(state *KeyState, tapped *bool, down bool) {
+	if down {
+		*state = StatePressed
 		*tapped = false
-	case glfw.Release:
-		if *state == KeyPressed {
-			*tapped = true
-		} else {
-			*state = KeyReleased
-		}
+	} else if *state == StatePressed {
+		*tapped = true
+	} else {
+		*state = StateReleased
 	}
 }
 
@@ -105,12 +99,12 @@ func applyAction(state *KeyState, tapped *bool, action glfw.Action) {
 func advance(state *KeyState, tapped *bool) {
 	switch {
 	case *tapped:
-		*state = KeyReleased
+		*state = StateReleased
 		*tapped = false
-	case *state == KeyPressed:
-		*state = KeyDown
-	case *state == KeyReleased:
-		*state = KeyNone
+	case *state == StatePressed:
+		*state = StateDown
+	case *state == StateReleased:
+		*state = StateNone
 	}
 }
 
