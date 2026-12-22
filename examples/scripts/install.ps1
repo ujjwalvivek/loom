@@ -1,4 +1,6 @@
-param([string]$Binary = "loom-mario-term")
+# Which game: the first argument, or $Binary when piped to iex, which takes no arguments.
+$Game = if ($args) { $args[0] } elseif ($Binary) { $Binary } else { "loom-mario-term" }
+Remove-Variable Binary -ErrorAction Ignore # or the next install in this window would reuse it
 $ErrorActionPreference = "Stop"
 $Repo       = "ujjwalvivek/loom"
 $InstallDir = "$env:USERPROFILE\.local\bin"
@@ -20,7 +22,7 @@ catch {
   exit 1
 }
 $tag = $release.tag_name
-$archive = "${Binary}_${Os}_${Arch}.tar.gz"
+$archive = "${Game}_${Os}_${Arch}.tar.gz"
 $url     = "https://github.com/$Repo/releases/download/$tag/$archive"
 $tmpDir  = Join-Path $env:TEMP "loom-install-$([guid]::NewGuid())"
 $tmp     = Join-Path $tmpDir $archive
@@ -32,7 +34,7 @@ try {
 } catch {
   Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host "ERROR: Failed to download $url" -ForegroundColor Red
-  Write-Host "The binary '$Binary' may not exist for this platform in release $tag." -ForegroundColor Red
+  Write-Host "The binary '$Game' may not exist for this platform in release $tag." -ForegroundColor Red
   exit 1
 }
 $expected = Get-Content "$tmpDir\checksums.txt" | Where-Object { ($_ -split '\s+')[1] -eq $archive } | ForEach-Object { ($_ -split '\s+')[0] }
@@ -44,8 +46,8 @@ if (-not $expected -or (Get-FileHash -Path $tmp -Algorithm SHA256).Hash -ne $exp
 Write-Host "Extracting ..." -ForegroundColor Cyan
 tar -xzf $tmp -C $tmpDir
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-$exePath = Join-Path $InstallDir "$Binary.exe"
-$tmpExe  = Join-Path $tmpDir "$Binary.exe"
+$exePath = Join-Path $InstallDir "$Game.exe"
+$tmpExe  = Join-Path $tmpDir "$Game.exe"
 if (Test-Path $tmpExe) {
   Move-Item -Path $tmpExe -Destination $exePath -Force
 }
@@ -60,8 +62,8 @@ if ($userPath -notlike "*$InstallDir*") {
 }
 Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ""
-Write-Host "$Binary $tag installed to:" -ForegroundColor Green
+Write-Host "$Game $tag installed to:" -ForegroundColor Green
 Write-Host "  $exePath" -ForegroundColor Green
 Write-Host "" -ForegroundColor Green
 Write-Host "Run it now:  $exePath" -ForegroundColor Green
-Write-Host "After restart:  $Binary" -ForegroundColor Green
+Write-Host "After restart:  $Game" -ForegroundColor Green
