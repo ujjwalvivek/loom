@@ -3,6 +3,7 @@ package perf
 import (
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"time"
 )
 
@@ -13,11 +14,13 @@ type GCTelemetry struct {
 
 	// Pre-allocated GCStats struct to prevent runtime allocations
 	gcStats debug.GCStats
+	cycles  []metrics.Sample
 }
 
 func NewGCTelemetry() *GCTelemetry {
 	gt := &GCTelemetry{
 		PauseHistory: make([]time.Duration, 0, 100),
+		cycles:       []metrics.Sample{{Name: "/gc/cycles/total:gc-cycles"}},
 	}
 	gt.gcStats.Pause = make([]time.Duration, 20)
 	return gt
@@ -25,10 +28,7 @@ func NewGCTelemetry() *GCTelemetry {
 
 // Update polls Go runtime metrics. Returns true if a new GC cycle completed.
 func (gt *GCTelemetry) Update() bool {
-	const cycleMetric = "/gc/cycles/total:gc-cycles"
-	samples := make([]metrics.Sample, 1)
-	samples[0].Name = cycleMetric
-
+	samples := gt.cycles
 	metrics.Read(samples)
 	if samples[0].Value.Kind() == metrics.KindUint64 {
 		count := samples[0].Value.Uint64()
@@ -39,10 +39,10 @@ func (gt *GCTelemetry) Update() bool {
 			debug.ReadGCStats(&gt.gcStats)
 			if len(gt.gcStats.Pause) > 0 {
 				gt.LastPauseDuration = gt.gcStats.Pause[0]
-				gt.PauseHistory = append(gt.PauseHistory, gt.LastPauseDuration)
-				if len(gt.PauseHistory) > 100 {
-					gt.PauseHistory = gt.PauseHistory[1:]
+				if len(gt.PauseHistory) == cap(gt.PauseHistory) {
+					gt.PauseHistory = slices.Delete(gt.PauseHistory, 0, 1) // drop the oldest
 				}
+				gt.PauseHistory = append(gt.PauseHistory, gt.LastPauseDuration)
 			}
 			return true
 		}

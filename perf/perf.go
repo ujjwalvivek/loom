@@ -3,7 +3,7 @@ package perf
 import (
 	"runtime/debug"
 	"runtime/metrics"
-	"sort"
+	"slices"
 )
 
 type FrameStats struct {
@@ -23,13 +23,25 @@ type PerfSystem struct {
 	count      int
 	GCTel      *GCTelemetry
 	gcFrames   []bool // Frames of the window in which a GC cycle completed
+
+	// Reused so that measuring adds no garbage of its own
+	sorted  []float32
+	samples []metrics.Sample
 }
+
+const (
+	heapObjectsMetric = "/memory/classes/heap/objects:bytes"
+	gogcMetric        = "/gc/gogc:percent"
+	memlimitMetric    = "/gc/gomemlimit:bytes"
+)
 
 func NewPerfSystem() *PerfSystem {
 	return &PerfSystem{
 		FrameTimes: make([]float32, 120), // Rolling window of 120 frames
 		GCTel:      NewGCTelemetry(),
 		gcFrames:   make([]bool, 120),
+		sorted:     make([]float32, 0, 120),
+		samples:    []metrics.Sample{{Name: heapObjectsMetric}, {Name: gogcMetric}, {Name: memlimitMetric}},
 	}
 }
 
@@ -43,18 +55,16 @@ func (ps *PerfSystem) AddFrame(duration float32) {
 }
 
 func (ps *PerfSystem) GetStats() FrameStats {
-	stats := readRuntimeStats()
+	stats := ps.readRuntimeStats()
 	stats.LastPauseMs = float32(ps.GCTel.LastPauseDuration.Seconds()) * 1000.0
 	if ps.count == 0 {
 		return stats
 	}
 
 	// Calculate P50 and P99
-	activeFrameTimes := make([]float32, ps.count)
-	copy(activeFrameTimes, ps.FrameTimes[:ps.count])
-	sort.Slice(activeFrameTimes, func(i, j int) bool {
-		return activeFrameTimes[i] < activeFrameTimes[j]
-	})
+	ps.sorted = append(ps.sorted[:0], ps.FrameTimes[:ps.count]...)
+	activeFrameTimes := ps.sorted
+	slices.Sort(activeFrameTimes)
 
 	p50 := activeFrameTimes[len(activeFrameTimes)/2]
 	p99 := activeFrameTimes[int(float32(len(activeFrameTimes))*0.99)]
@@ -77,17 +87,8 @@ func (ps *PerfSystem) GetStats() FrameStats {
 }
 
 // readRuntimeStats fetches heap and GC parameters using the non-STW metrics API.
-func readRuntimeStats() FrameStats {
-	const (
-		heapObjectsMetric = "/memory/classes/heap/objects:bytes"
-		gogcMetric        = "/gc/gogc:percent"
-		memlimitMetric    = "/gc/gomemlimit:bytes"
-	)
-	samples := make([]metrics.Sample, 3)
-	samples[0].Name = heapObjectsMetric
-	samples[1].Name = gogcMetric
-	samples[2].Name = memlimitMetric
-
+func (ps *PerfSystem) readRuntimeStats() FrameStats {
+	samples := ps.samples
 	metrics.Read(samples)
 
 	var heapAlloc float32

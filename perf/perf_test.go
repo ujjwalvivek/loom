@@ -54,3 +54,13 @@ func TestOverlayDoesNotAllocate(t *testing.T) {
 		t.Errorf("drawing the overlay allocates %v times per frame", n)
 	}
 }
+
+func TestMeasuringDoesNotAllocate(t *testing.T) {
+	ps := NewPerfSystem()
+	if n := testing.AllocsPerRun(200, func() {
+		ps.AddFrame(0.016)
+		ps.GetStats()
+	}); n != 0 {
+		t.Errorf("measuring a frame allocates %v times", n)
+	}
+}

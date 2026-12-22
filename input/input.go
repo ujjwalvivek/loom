@@ -1,6 +1,9 @@
 package input
 
-import "sync"
+import (
+	"maps"
+	"sync"
+)
 
 type KeyState byte
 
@@ -12,7 +15,7 @@ const (
 )
 
 type InputSystem struct {
-	mu           sync.RWMutex
+	mu           sync.Mutex
 	keys         [512]KeyState
 	mouseButtons [8]KeyState
 	mouseX       float64
@@ -28,6 +31,10 @@ type InputSystem struct {
 	// Action mappings
 	actions      map[string][]Key
 	actionStates map[string]KeyState
+
+	// Snapshots, handed out in turn so that a frame makes no garbage
+	snapshots [2]InputState
+	next      int
 }
 
 type InputState struct {
@@ -109,22 +116,22 @@ func advance(state *KeyState, tapped *bool) {
 }
 
 // Snapshot returns a copy of the current input state suitable for concurrent read access.
+// It stays valid through the next frame: the second call after this one reuses it.
 func (is *InputSystem) Snapshot() *InputState {
-	is.mu.RLock()
-	defer is.mu.RUnlock()
+	is.mu.Lock()
+	defer is.mu.Unlock()
 
-	snap := &InputState{
-		mouseX:       is.mouseX,
-		mouseY:       is.mouseY,
-		scrollX:      is.scrollX,
-		scrollY:      is.scrollY,
-		actionStates: make(map[string]KeyState),
+	snap := &is.snapshots[is.next]
+	is.next = (is.next + 1) % len(is.snapshots)
+
+	snap.keys = is.keys
+	snap.mouseButtons = is.mouseButtons
+	snap.mouseX, snap.mouseY = is.mouseX, is.mouseY
+	snap.scrollX, snap.scrollY = is.scrollX, is.scrollY
+	if snap.actionStates == nil {
+		snap.actionStates = make(map[string]KeyState)
 	}
-	copy(snap.keys[:], is.keys[:])
-	copy(snap.mouseButtons[:], is.mouseButtons[:])
-	for action, state := range is.actionStates {
-		snap.actionStates[action] = state
-	}
+	maps.Copy(snap.actionStates, is.actionStates) // actions are never unbound
 	return snap
 }
 
