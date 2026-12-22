@@ -48,9 +48,4 @@ jobs:
           go build -o dist/ ./examples/mario
 
       - name: Test
-        run: go test ${{ matrix.race }} $(go list ./... | grep -v /physics)
-
-      # TestPhysicsSweptAABB fails until #3 is fixed. Then drop this step and the grep above.
-      - name: Test physics (known failure, see issue 3)
-        continue-on-error: true
-        run: go test ./physics
+        run: go test ${{ matrix.race }} ./...
