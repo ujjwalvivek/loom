@@ -15,7 +15,7 @@ func openDevice(stream io.Reader) (io.Closer, error) {
 		SampleRate:   sampleRate,
 		ChannelCount: 2,
 		Format:       oto.FormatFloat32LE,
-		BufferSize:   time.Millisecond * 5, // Ultra low latency buffer
+		BufferSize:   time.Millisecond * 20, // Less makes PipeWire run the sound card in tiny, fragile cycles
 	})
 	if err != nil {
 		return nil, err

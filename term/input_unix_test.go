@@ -3,6 +3,9 @@
 package term
 
 import (
+	"io"
+	"os"
+	"regexp"
 	"testing"
 	"time"
 
@@ -95,5 +98,46 @@ func TestPlainTerminal(t *testing.T) {
 	ti.feed([]byte("\033"))
 	if !ti.KeyDown(input.KeyEscape) {
 		t.Error("Esc not seen")
+	}
+}
+
+// Terminals keep the keyboard protocol separately for the main and the alternate screen.
+// With it on for the wrong one, releases never arrive and keys stay down.
+func TestKeyboardProtocolIsOnTheGameScreen(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	closeTerminal := openTerminal(&Screen{}, newTestKeyboard())
+	os.Stdout.WriteString("GAME")
+	closeTerminal()
+	os.Stdout = stdout
+	w.Close()
+	out, _ := io.ReadAll(r)
+
+	screen, asked := "main", false
+	on := map[string]int{}
+	for _, code := range regexp.MustCompile(`\x1b\[[?><]?[0-9]*[a-z]|GAME`).FindAllString(string(out), -1) {
+		switch code {
+		case "\033[?1049h":
+			screen = "alternate"
+		case "\033[?1049l":
+			screen = "main"
+		case "\033[>11u":
+			on[screen]++
+		case "\033[<u":
+			on[screen]--
+		case "\033[?u":
+			asked = on[screen] == 1
+		case "GAME":
+			if screen != "alternate" || on["alternate"] != 1 || !asked {
+				t.Errorf("game runs on the %s screen with protocol %v, asked %v", screen, on, asked)
+			}
+		}
+	}
+	if screen != "main" || on["main"] != 0 || on["alternate"] != 0 {
+		t.Errorf("left on the %s screen with protocol %v", screen, on)
 	}
 }

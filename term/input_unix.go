@@ -26,7 +26,7 @@ const (
 	kittyModCtrl    = 4
 )
 
-// newKeyboard sets the terminal to raw mode and starts the input polling loop.
+// newKeyboard sets the terminal to raw mode. Call start to read keys.
 func newKeyboard() (*keyboard, error) {
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -43,16 +43,23 @@ func newKeyboard() (*keyboard, error) {
 		focused:        true,
 	}
 
-	os.Stdout.WriteString(keyboardOn)
-
-	go ti.poll()
-
 	return ti, nil
+}
+
+// start asks for key releases and begins reading. Terminals keep the keyboard protocol
+// separately for each screen, so call it on the screen the game is played on.
+func (ti *keyboard) start() {
+	os.Stdout.WriteString(keyboardOn)
+	go ti.poll()
+}
+
+// stop undoes start. Call it before leaving that screen.
+func (ti *keyboard) stop() {
+	os.Stdout.WriteString(keyboardOff)
 }
 
 // Shutdown restores the terminal state.
 func (ti *keyboard) Shutdown() {
-	os.Stdout.WriteString(keyboardOff)
 	term.Restore(int(os.Stdin.Fd()), ti.oldState)
 }
 
