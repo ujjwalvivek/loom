@@ -34,9 +34,11 @@ type SynthPatch struct {
 
 type Voice struct {
 	Active      bool
+	Sound       SoundID // 0 for notes the sequencer plays
 	Patch       SynthPatch
 	Time        float32 // time in seconds since start
 	ReleaseTime float32 // time in seconds when release started (-1.0 if not releasing)
+	ReleaseFrom float32 // envelope level when release started
 	Phase       float32 // oscillator phase accumulator
 	Lfsr        *loommath.LFSR
 	
@@ -87,6 +89,7 @@ func (vp *VoicePool) Trigger(patch SynthPatch, spatial bool, pos loommath.Vec2, 
 	// Initialize voice
 	v := &vp.Voices[idx]
 	v.Active = true
+	v.Sound = 0
 	v.Patch = patch
 	v.Time = 0.0
 	v.ReleaseTime = -1.0
@@ -103,7 +106,18 @@ func (vp *VoicePool) Stop(voiceIdx int) {
 	if voiceIdx >= 0 && voiceIdx < MaxVoices {
 		v := &vp.Voices[voiceIdx]
 		if v.Active && v.ReleaseTime < 0 {
+			v.ReleaseFrom = calculateADSR(v)
 			v.ReleaseTime = v.Time
+		}
+	}
+}
+
+// StopSound releases the voice playing a sound. By then the voice may have ended or
+// been taken over by another sound, which is left alone.
+func (vp *VoicePool) StopSound(id SoundID) {
+	for i := range vp.Voices {
+		if id != 0 && vp.Voices[i].Sound == id {
+			vp.Stop(i)
 		}
 	}
 }
@@ -192,25 +206,23 @@ func (vp *VoicePool) GenerateSample(sampleRate float32, listenerPos loommath.Vec
 
 		sampleVal *= distanceVolume
 
-		// Stereo split panning calculations
-		leftGain := 1.0 - pan
-		rightGain := 1.0 + pan
-
-		// Normalize gains to maintain constant power
-		gainSum := leftGain + rightGain
-		if gainSum > 0 {
-			leftGain /= gainSum
-			rightGain /= gainSum
-		}
-
-		outL += sampleVal * leftGain * masterVol
-		outR += sampleVal * rightGain * masterVol
+		left, right := panGains(pan)
+		outL += sampleVal * left * masterVol
+		outR += sampleVal * right * masterVol
 
 		// Advance voice timeline
 		v.Time += dt
 	}
 
 	return outL, outR
+}
+
+// panGains splits a sound between the speakers. Left and right power always add up
+// to one, so a sound keeps its loudness as it moves across.
+func panGains(pan float32) (left, right float32) {
+	angle := float64(min(max(pan, -1), 1)+1) * math.Pi / 4
+	sin, cos := math.Sincos(angle)
+	return float32(cos), float32(sin)
 }
 
 func calculateADSR(v *Voice) float32 {
@@ -241,7 +253,7 @@ func calculateADSR(v *Voice) float32 {
 	tRel := t - v.ReleaseTime
 	if tRel < env.Release {
 		if env.Release > 0 {
-			return env.Sustain * (1.0 - (tRel / env.Release))
+			return v.ReleaseFrom * (1.0 - (tRel / env.Release))
 		}
 		return 0.0
 	}

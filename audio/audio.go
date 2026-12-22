@@ -2,11 +2,11 @@ package audio
 
 import (
 	"encoding/binary"
+	"io"
 	"log"
 	"math"
-	"time"
+	"sync/atomic"
 
-	"github.com/ebitengine/oto/v3"
 	loommath "github.com/ujjwalvivek/loom/math"
 )
 
@@ -20,12 +20,14 @@ const (
 	AudioSequencerStart AudioCommandType = 4
 	AudioSequencerStop  AudioCommandType = 5
 	AudioSequencerPlay  AudioCommandType = 6
+	AudioSequencerEdit  AudioCommandType = 7
+	AudioSetListener    AudioCommandType = 8
 )
 
 type AudioCommand struct {
 	Type        AudioCommandType
 	Patch       SynthPatch
-	VoiceHandle int
+	Sound       SoundID
 	VolumeGroup string // "master", "sfx", "music"
 	VolumeLevel float32
 	Spatial     bool
@@ -35,153 +37,135 @@ type AudioCommand struct {
 	BPM         float32
 	Pattern     []StepEvent
 	Steps       int
+	Edit        func(*Sequencer)
 }
 
+const sampleRate = 44100
+
+// SoundID names one played sound, so it can be stopped again.
+type SoundID uint32
+
+// AudioSystem is the game's side of the synth. Its methods only queue commands, and
+// the audio thread carries them out, so they are safe to call from any goroutine.
 type AudioSystem struct {
-	otoContext *oto.Context
-	player     *oto.Player
-	commands   chan AudioCommand
-	voicePool  *VoicePool
-	Sequencer  *Sequencer
+	commands  chan AudioCommand
+	lastSound atomic.Uint32
+	device    io.Closer     // kept so the open device is not collected
+	ready     chan struct{} // closed once the device plays, or failed to open
 
-	MasterVolume float32
-	SfxVolume    float32
-	MusicVolume  float32
-
-	ListenerPos loommath.Vec2
+	// Owned by the audio thread from here on
+	voicePool    *VoicePool
+	sequencer    *Sequencer
+	masterVolume float32
+	sfxVolume    float32
+	musicVolume  float32
+	listenerPos  loommath.Vec2
 }
 
+// NewAudioSystem opens the default sound device. Without one the game still runs,
+// and every method keeps working in silence.
 func NewAudioSystem() *AudioSystem {
-	op := &oto.NewContextOptions{
-		SampleRate:   44100,
-		ChannelCount: 2,
-		Format:       oto.FormatFloat32LE,
-		BufferSize:   time.Millisecond * 5, // Ultra low latency buffer
-	}
-
-	otoCtx, readyChan, err := oto.NewContext(op)
-	if err != nil {
-		log.Println("Warning: Failed to initialize audio context:", err)
-		return &AudioSystem{
-			commands: make(chan AudioCommand, 256),
-		}
-	}
-
 	as := newSynth()
-	as.otoContext = otoCtx
 
-	// Wait for audio context readiness in background to avoid blocking main thread
-	// and initialize the player only after the context is fully ready
+	// The device can take a while to open, so don't hold up the main thread
 	go func() {
-		<-readyChan
-		stream := &SynthStream{sys: as}
-		player := otoCtx.NewPlayer(stream)
-		
-		// Constrain internal buffer capacity to 4096 bytes (~11ms at 44.1kHz) 
-		// to enforce low-latency execution of the SynthStream.
-		player.SetBufferSize(4096)
-		
-		as.player = player
-		player.Play()
+		defer close(as.ready)
+		device, err := openDevice(&SynthStream{sys: as})
+		if err != nil {
+			log.Println("Playing without sound:", err)
+			return
+		}
+		as.device = device
 	}()
 
 	return as
+}
+
+// Ready is closed once the sound device plays, or turned out not to be there.
+func (as *AudioSystem) Ready() <-chan struct{} {
+	return as.ready
 }
 
 // newSynth builds the synth without opening an audio device.
 func newSynth() *AudioSystem {
 	return &AudioSystem{
 		commands:     make(chan AudioCommand, 256),
+		ready:        make(chan struct{}),
 		voicePool:    NewVoicePool(),
-		Sequencer:    NewSequencer(),
-		MasterVolume: 1.0,
-		SfxVolume:    1.0,
-		MusicVolume:  0.8,
+		sequencer:    NewSequencer(),
+		masterVolume: 1.0,
+		sfxVolume:    1.0,
+		musicVolume:  0.8,
 	}
 }
 
-func (as *AudioSystem) PlaySound(patch SynthPatch) {
+// send queues a command. It drops it if the buffer is full, to prevent freezing.
+func (as *AudioSystem) send(cmd AudioCommand) {
 	select {
-	case as.commands <- AudioCommand{
-		Type:  AudioPlaySound,
-		Patch: patch,
-	}:
+	case as.commands <- cmd:
 	default:
-		// Drop command if buffer is full to prevent freezing
 	}
 }
 
-func (as *AudioSystem) PlaySoundAt(patch SynthPatch, pos loommath.Vec2, refDist, maxDist float32) {
-	select {
-	case as.commands <- AudioCommand{
+// PlaySound starts a sound. Pass the returned ID to StopSound to end it early.
+func (as *AudioSystem) PlaySound(patch SynthPatch) SoundID {
+	id := SoundID(as.lastSound.Add(1))
+	as.send(AudioCommand{Type: AudioPlaySound, Sound: id, Patch: patch})
+	return id
+}
+
+// PlaySoundAt starts a sound at a place in the world. It is panned and gets quieter
+// with distance from the listener.
+func (as *AudioSystem) PlaySoundAt(patch SynthPatch, pos loommath.Vec2, refDist, maxDist float32) SoundID {
+	id := SoundID(as.lastSound.Add(1))
+	as.send(AudioCommand{
 		Type:        AudioPlaySoundAt,
+		Sound:       id,
 		Patch:       patch,
 		Position:    pos,
 		RefDistance: refDist,
 		MaxDistance: maxDist,
-	}:
-	default:
-	}
+	})
+	return id
+}
+
+// StopSound lets a sound go into its release phase. A sound that already ended is ignored.
+func (as *AudioSystem) StopSound(id SoundID) {
+	as.send(AudioCommand{Type: AudioStopSound, Sound: id})
 }
 
 func (as *AudioSystem) StartMusic(bpm float32) {
-	select {
-	case as.commands <- AudioCommand{
-		Type: AudioSequencerStart,
-		BPM:  bpm,
-	}:
-	default:
-	}
+	as.send(AudioCommand{Type: AudioSequencerStart, BPM: bpm})
 }
 
 // PlayMusic replaces the sequencer pattern and starts it from the first step.
 // It is queued like every other audio command, so it takes effect after any
 // StopMusic sent before it.
 func (as *AudioSystem) PlayMusic(pattern []StepEvent, steps int, bpm float32) {
-	select {
-	case as.commands <- AudioCommand{
+	as.send(AudioCommand{
 		Type:    AudioSequencerPlay,
 		Pattern: append([]StepEvent(nil), pattern...),
 		Steps:   steps,
 		BPM:     bpm,
-	}:
-	default:
-	}
+	})
 }
 
 func (as *AudioSystem) StopMusic() {
-	select {
-	case as.commands <- AudioCommand{
-		Type: AudioSequencerStop,
-	}:
-	default:
-	}
+	as.send(AudioCommand{Type: AudioSequencerStop})
 }
 
-func (as *AudioSystem) StopSound(voiceHandle int) {
-	select {
-	case as.commands <- AudioCommand{
-		Type:        AudioStopSound,
-		VoiceHandle: voiceHandle,
-	}:
-	default:
-	}
+// EditSequencer runs edit on the audio thread, for changes PlayMusic does not cover
+// such as generated melodies. Keep it short, and don't touch game state in it.
+func (as *AudioSystem) EditSequencer(edit func(*Sequencer)) {
+	as.send(AudioCommand{Type: AudioSequencerEdit, Edit: edit})
 }
 
 func (as *AudioSystem) SetVolume(group string, volume float32) {
-	select {
-	case as.commands <- AudioCommand{
-		Type:        AudioSetVolume,
-		VolumeGroup: group,
-		VolumeLevel: volume,
-	}:
-	default:
-	}
+	as.send(AudioCommand{Type: AudioSetVolume, VolumeGroup: group, VolumeLevel: volume})
 }
 
 func (as *AudioSystem) SetListenerPos(pos loommath.Vec2) {
-	// Thread-safe assignment
-	as.ListenerPos = pos
+	as.send(AudioCommand{Type: AudioSetListener, Position: pos})
 }
 
 func (as *AudioSystem) processCommands() {
@@ -190,30 +174,36 @@ func (as *AudioSystem) processCommands() {
 		case cmd := <-as.commands:
 			switch cmd.Type {
 			case AudioPlaySound:
-				as.voicePool.Trigger(cmd.Patch, false, loommath.Vec2{}, 0, 0)
+				voice := as.voicePool.Trigger(cmd.Patch, false, loommath.Vec2{}, 0, 0)
+				as.voicePool.Voices[voice].Sound = cmd.Sound
 			case AudioPlaySoundAt:
-				as.voicePool.Trigger(cmd.Patch, true, cmd.Position, cmd.RefDistance, cmd.MaxDistance)
+				voice := as.voicePool.Trigger(cmd.Patch, true, cmd.Position, cmd.RefDistance, cmd.MaxDistance)
+				as.voicePool.Voices[voice].Sound = cmd.Sound
 			case AudioStopSound:
-				as.voicePool.Stop(cmd.VoiceHandle)
+				as.voicePool.StopSound(cmd.Sound)
 			case AudioSetVolume:
 				switch cmd.VolumeGroup {
 				case "master":
-					as.MasterVolume = cmd.VolumeLevel
+					as.masterVolume = cmd.VolumeLevel
 				case "sfx":
-					as.SfxVolume = cmd.VolumeLevel
+					as.sfxVolume = cmd.VolumeLevel
 				case "music":
-					as.MusicVolume = cmd.VolumeLevel
+					as.musicVolume = cmd.VolumeLevel
 				}
 			case AudioSequencerStart:
-				as.Sequencer.Start(cmd.BPM)
+				as.sequencer.Start(cmd.BPM)
 			case AudioSequencerStop:
-				as.Sequencer.Stop()
+				as.sequencer.Stop()
 			case AudioSequencerPlay:
-				as.Sequencer.Pattern = cmd.Pattern
-				as.Sequencer.Steps = cmd.Steps
-				as.Sequencer.EuclideanOn = false
-				as.Sequencer.MarkovOn = false
-				as.Sequencer.Start(cmd.BPM)
+				as.sequencer.Pattern = cmd.Pattern
+				as.sequencer.Steps = cmd.Steps
+				as.sequencer.EuclideanOn = false
+				as.sequencer.MarkovOn = false
+				as.sequencer.Start(cmd.BPM)
+			case AudioSequencerEdit:
+				cmd.Edit(as.sequencer)
+			case AudioSetListener:
+				as.listenerPos = cmd.Position
 			}
 		default:
 			return
@@ -229,8 +219,7 @@ type SynthStream struct {
 func (s *SynthStream) Read(buf []byte) (int, error) {
 	s.sys.processCommands()
 
-	sampleRate := float32(44100)
-	dtPerSample := 1.0 / sampleRate
+	const dtPerSample = 1.0 / float32(sampleRate)
 
 	// Stereo Float32LE = 8 bytes per frame (4 bytes left, 4 bytes right)
 	count := len(buf) / 8
@@ -238,14 +227,14 @@ func (s *SynthStream) Read(buf []byte) (int, error) {
 	var maxVal float32
 	for i := 0; i < count; i++ {
 		// Advance sequencer by single sample time interval
-		s.sys.Sequencer.Update(dtPerSample, s.sys.voicePool)
+		s.sys.sequencer.Update(dtPerSample, s.sys.voicePool)
 
 		left, right := s.sys.voicePool.GenerateSample(
 			sampleRate,
-			s.sys.ListenerPos,
-			s.sys.MasterVolume,
-			s.sys.SfxVolume,
-			s.sys.MusicVolume,
+			s.sys.listenerPos,
+			s.sys.masterVolume,
+			s.sys.sfxVolume,
+			s.sys.musicVolume,
 		)
 
 		// Hard clamp output to avoid clipping stutters
