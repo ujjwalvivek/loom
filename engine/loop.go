@@ -10,6 +10,8 @@ type Loop struct {
 	Accumulator   float32
 	LastTime      time.Time
 	Running       bool
+
+	nextFrame time.Time
 }
 
 func NewLoop(targetFPS int) *Loop {
@@ -28,6 +30,21 @@ func NewLoop(targetFPS int) *Loop {
 func (l *Loop) Reset() {
 	l.LastTime = time.Now()
 	l.Accumulator = 0
+	l.nextFrame = time.Time{}
+}
+
+// Wait sleeps until the next frame is due, capping the loop at TargetFPS.
+// Deadlines advance by a fixed period so oversleeping does not lower the average rate.
+func (l *Loop) Wait() {
+	period := time.Second / time.Duration(l.TargetFPS)
+	now := time.Now()
+	l.nextFrame = l.nextFrame.Add(period)
+	if behind := now.Sub(l.nextFrame); behind > period {
+		// First frame, or a long stall: start again from here instead of rushing to catch up
+		l.nextFrame = now
+		return
+	}
+	time.Sleep(l.nextFrame.Sub(now))
 }
 
 // Tick updates the timer, returns the number of fixed updates to run, the frame's total delta time, and the alpha interpolation factor.
