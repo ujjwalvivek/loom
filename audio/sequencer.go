@@ -115,7 +115,7 @@ func (s *Sequencer) SetupEuclideanMelody(pulses, steps int, patch SynthPatch) {
 func (s *Sequencer) Start(bpm float32) {
 	s.BPM = bpm
 	s.stepDuration = 60.0 / (bpm * 4.0) // sixteenth notes pacing
-	s.Playing = true
+	s.Playing = bpm > 0 && s.Steps > 0
 	s.currentStep = 0
 	s.timeAcc = 0.0
 }
