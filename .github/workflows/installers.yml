@@ -1,0 +1,63 @@
+name: Installers
+
+# Runs the install scripts for real, against the latest published release.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/installers.yml"
+      - "examples/scripts/**"
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: install.sh (${{ matrix.runner }})
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install both games
+        run: |
+          sh < examples/scripts/install.sh
+          sh examples/scripts/install.sh loom-mario
+          for game in loom-mario-term loom-mario; do
+            test -x "$HOME/.local/bin/$game"
+            file "$HOME/.local/bin/$game" | grep -E 'ELF|Mach-O'
+          done
+
+  windows:
+    name: install.ps1 (${{ matrix.shell }})
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh] # Windows PowerShell 5.1 and PowerShell 7
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the terminal game the way the readme does
+        run: Get-Content -Raw examples/scripts/install.ps1 | Invoke-Expression
+      - name: Install the window game
+        run: ./examples/scripts/install.ps1 loom-mario
+      - name: Check both games
+        run: |
+          foreach ($game in "loom-mario-term", "loom-mario") {
+            $exe = "$env:USERPROFILE\.local\bin\$game.exe"
+            if (-not (Test-Path $exe)) { throw "$exe is missing" }
+            $magic = [System.IO.File]::ReadAllBytes($exe)[0..1]
+            if ($magic[0] -ne 0x4D -or $magic[1] -ne 0x5A) { throw "$exe is not a Windows program" }
+          }
+          $path = [Environment]::GetEnvironmentVariable("PATH", "User")
+          if ($path -notlike "*\.local\bin*") { throw "The install folder is not on the user's PATH" }
