@@ -49,8 +49,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install the terminal game the way the readme does
         run: Get-Content -Raw examples/scripts/install.ps1 | Invoke-Expression
-      - name: Install the window game
-        run: ./examples/scripts/install.ps1 loom-mario
+      - name: Install the window game the way the downloads page does
+        run: $Binary="loom-mario"; Get-Content -Raw examples/scripts/install.ps1 | Invoke-Expression
       - name: Check both games
         run: |
           foreach ($game in "loom-mario-term", "loom-mario") {

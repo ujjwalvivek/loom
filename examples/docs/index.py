@@ -28,7 +28,7 @@ def fetch_github_releases():
     releases = []
     try:
         with urllib.request.urlopen(req, timeout=5) as response:
-            releases = json.loads(response.read().decode())
+            releases = [r for r in json.loads(response.read().decode()) if not r["prerelease"]]
     except Exception as e:
         print(f"Error fetching releases: {e}")
 
