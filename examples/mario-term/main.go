@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
 	"github.com/ujjwalvivek/loom/audio"
 	"github.com/ujjwalvivek/loom/ecs"
-	"github.com/ujjwalvivek/loom/engine"
+	"github.com/ujjwalvivek/loom/input"
+	"github.com/ujjwalvivek/loom/loop"
 	loommath "github.com/ujjwalvivek/loom/math"
 	"github.com/ujjwalvivek/loom/physics"
 	"github.com/ujjwalvivek/loom/termrenderer"
@@ -81,7 +81,7 @@ func (s *MarioScene) Update(ctx *Context, dt float32) {
 			s.coinAnimTimer = 0.0
 		}
 
-		if ctx.Input.KeyPressed(glfw.KeySpace) || ctx.Input.KeyPressed(glfw.KeyEnter) {
+		if ctx.Input.KeyPressed(input.KeySpace) || ctx.Input.KeyPressed(input.KeyEnter) {
 			s.state = StatePlaying
 			s.camX = 0
 		}
@@ -100,7 +100,7 @@ func (s *MarioScene) Update(ctx *Context, dt float32) {
 	case StateWin:
 		s.gameOverDelay += dt
 		if s.gameOverDelay >= 4.0 {
-			if ctx.Input.KeyPressed(glfw.KeySpace) || ctx.Input.KeyPressed(glfw.KeyEnter) {
+			if ctx.Input.KeyPressed(input.KeySpace) || ctx.Input.KeyPressed(input.KeyEnter) {
 				s.Unload(ctx)
 				s.Load(ctx)
 				return
@@ -118,10 +118,10 @@ func (s *MarioScene) Update(ctx *Context, dt float32) {
 			return
 		}
 
-		leftPressed := ctx.Input.KeyDown(glfw.KeyA) || ctx.Input.KeyDown(glfw.KeyLeft)
-		rightPressed := ctx.Input.KeyDown(glfw.KeyD) || ctx.Input.KeyDown(glfw.KeyRight)
-		jumpPressed := ctx.Input.KeyDown(glfw.KeySpace) || ctx.Input.KeyDown(glfw.KeyW) || ctx.Input.KeyDown(glfw.KeyUp)
-		shiftPressed := ctx.Input.KeyDown(glfw.KeyLeftShift) || ctx.Input.KeyDown(glfw.KeyRightShift)
+		leftPressed := ctx.Input.KeyDown(input.KeyA) || ctx.Input.KeyDown(input.KeyLeft)
+		rightPressed := ctx.Input.KeyDown(input.KeyD) || ctx.Input.KeyDown(input.KeyRight)
+		jumpPressed := ctx.Input.KeyDown(input.KeySpace) || ctx.Input.KeyDown(input.KeyW) || ctx.Input.KeyDown(input.KeyUp)
+		shiftPressed := ctx.Input.KeyDown(input.KeyLeftShift) || ctx.Input.KeyDown(input.KeyRightShift)
 
 		accel := float32(2200.0)
 		friction := float32(2800.0)
@@ -434,13 +434,20 @@ func main() {
 	// Set terminal window title (cross-platform ANSI escape sequence)
 	fmt.Print("\033]0;Loom Mario Terminal\007")
 
+	// Open the sound device first, so anything it prints comes before the game takes over the screen
+	sound := audio.NewAudioSystem()
+	select {
+	case <-sound.Ready():
+	case <-time.After(2 * time.Second):
+	}
+
 	// Initialize custom terminal engine context
 	// Terminal Width: 120 columns, Height: 36 rows (yielding a 120x72 pixel grid)
 	ctx := &Context{
-		Draw:    termrenderer.NewTermRenderer(120, 36),
 		Input:   termrenderer.NewTermInput(),
+		Draw:    termrenderer.NewTermRenderer(120, 36),
 		Physics: physics.NewPhysicsSystem(),
-		Audio:   audio.NewAudioSystem(),
+		Audio:   sound,
 		ECS:     ecs.NewWorld(),
 	}
 
@@ -458,35 +465,30 @@ func main() {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 
-	loop := engine.NewLoop(60)
-	loop.Reset()
+	frames := loop.New(60)
+	frames.Reset()
 
 	running := true
 	for running {
-		frameStart := time.Now()
-
 		select {
 		case <-c:
 			running = false
 		default:
 		}
 
-		if ctx.Input.KeyDown(glfw.KeyEscape) {
+		if ctx.Input.KeyDown(input.KeyEscape) {
 			running = false
 		}
 
 		ctx.Physics.Sync()
 
-		_, dt, _ := loop.Tick()
+		_, dt, _ := frames.Tick()
 		scene.Update(ctx, dt)
 		scene.Render(ctx)
 
 		ctx.Input.Update()
 
-		// Limit to 60 FPS to prevent CPU saturation and terminal output buffering
-		elapsed := time.Since(frameStart)
-		if elapsed < 16*time.Millisecond {
-			time.Sleep(16*time.Millisecond - elapsed)
-		}
+		// Hold 60 FPS to prevent CPU saturation and terminal output buffering
+		frames.Wait()
 	}
 }

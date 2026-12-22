@@ -1,4 +1,5 @@
-package engine
+// Package loop times and paces a game loop. It has no dependencies, so every front end can use it.
+package loop
 
 import (
 	"time"
@@ -14,7 +15,7 @@ type Loop struct {
 	nextFrame time.Time
 }
 
-func NewLoop(targetFPS int) *Loop {
+func New(targetFPS int) *Loop {
 	if targetFPS <= 0 {
 		targetFPS = 60
 	}

@@ -1,29 +1,27 @@
 package input
 
-import "github.com/go-gl/glfw/v3.3/glfw"
-
 // MouseDown returns true if the specified button is held down.
-func (s *InputState) MouseDown(button glfw.MouseButton) bool {
+func (s *InputState) MouseDown(button MouseButton) bool {
 	if button < 0 || int(button) >= len(s.mouseButtons) {
 		return false
 	}
-	return s.mouseButtons[button] == KeyDown || s.mouseButtons[button] == KeyPressed
+	return s.mouseButtons[button] == StateDown || s.mouseButtons[button] == StatePressed
 }
 
 // MousePressed returns true if the button transition occurred in the current frame.
-func (s *InputState) MousePressed(button glfw.MouseButton) bool {
+func (s *InputState) MousePressed(button MouseButton) bool {
 	if button < 0 || int(button) >= len(s.mouseButtons) {
 		return false
 	}
-	return s.mouseButtons[button] == KeyPressed
+	return s.mouseButtons[button] == StatePressed
 }
 
 // MouseReleased returns true if the button was released in the current frame.
-func (s *InputState) MouseReleased(button glfw.MouseButton) bool {
+func (s *InputState) MouseReleased(button MouseButton) bool {
 	if button < 0 || int(button) >= len(s.mouseButtons) {
 		return false
 	}
-	return s.mouseButtons[button] == KeyReleased
+	return s.mouseButtons[button] == StateReleased
 }
 
 // MousePos returns the cursor coordinates.

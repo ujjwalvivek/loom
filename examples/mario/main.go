@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-gl/glfw/v3.3/glfw"
 	"github.com/ujjwalvivek/loom/ecs"
 	"github.com/ujjwalvivek/loom/engine"
+	"github.com/ujjwalvivek/loom/input"
 	loommath "github.com/ujjwalvivek/loom/math"
 	"github.com/ujjwalvivek/loom/renderer"
 )
@@ -117,7 +117,7 @@ func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 		}
 
 		// Press Space or Enter to start the game
-		if ctx.Input.KeyPressed(glfw.KeySpace) || ctx.Input.KeyPressed(glfw.KeyEnter) {
+		if ctx.Input.KeyPressed(input.KeySpace) || ctx.Input.KeyPressed(input.KeyEnter) {
 			s.state = StatePlaying
 			s.camX = 0 // reset camera for player
 		}
@@ -137,7 +137,7 @@ func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 	case StateWin:
 		s.gameOverDelay += dt
 		if s.gameOverDelay >= 4.0 {
-			if ctx.Input.KeyPressed(glfw.KeySpace) || ctx.Input.KeyPressed(glfw.KeyEnter) {
+			if ctx.Input.KeyPressed(input.KeySpace) || ctx.Input.KeyPressed(input.KeyEnter) {
 				s.Unload(ctx)
 				s.Load(ctx)
 				return
@@ -158,10 +158,10 @@ func (s *MarioScene) Update(ctx *engine.Context, dt float32) {
 		}
 
 		// Read inputs
-		leftPressed := ctx.Input.KeyDown(glfw.KeyA) || ctx.Input.KeyDown(glfw.KeyLeft)
-		rightPressed := ctx.Input.KeyDown(glfw.KeyD) || ctx.Input.KeyDown(glfw.KeyRight)
-		jumpPressed := ctx.Input.KeyDown(glfw.KeySpace) || ctx.Input.KeyDown(glfw.KeyW) || ctx.Input.KeyDown(glfw.KeyUp)
-		shiftPressed := ctx.Input.KeyDown(glfw.KeyLeftShift) || ctx.Input.KeyDown(glfw.KeyRightShift)
+		leftPressed := ctx.Input.KeyDown(input.KeyA) || ctx.Input.KeyDown(input.KeyLeft)
+		rightPressed := ctx.Input.KeyDown(input.KeyD) || ctx.Input.KeyDown(input.KeyRight)
+		jumpPressed := ctx.Input.KeyDown(input.KeySpace) || ctx.Input.KeyDown(input.KeyW) || ctx.Input.KeyDown(input.KeyUp)
+		shiftPressed := ctx.Input.KeyDown(input.KeyLeftShift) || ctx.Input.KeyDown(input.KeyRightShift)
 
 		// Physics Tuning: Snappy controls
 		accel := float32(2200.0)

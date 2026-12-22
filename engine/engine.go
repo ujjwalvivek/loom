@@ -8,6 +8,7 @@ import (
 	"github.com/go-gl/gl/v3.3-core/gl"
 	"github.com/go-gl/glfw/v3.3/glfw"
 	"github.com/ujjwalvivek/loom/input"
+	"github.com/ujjwalvivek/loom/loop"
 	"github.com/ujjwalvivek/loom/perf"
 )
 
@@ -63,7 +64,7 @@ func Run(initialScene Scene, config Config) {
 
 	// Initialize input system
 	inputSys := input.NewInputSystem()
-	inputSys.RegisterCallbacks(window)
+	listen(window, inputSys)
 
 	// Initialize context
 	ctx := NewContext(int32(config.Width), int32(config.Height))
@@ -77,8 +78,8 @@ func Run(initialScene Scene, config Config) {
 	ctx.Scene.Push(initialScene)
 
 	// Timing loop
-	loop := NewLoop(config.TargetFPS)
-	loop.Reset()
+	frames := loop.New(config.TargetFPS)
+	frames.Reset()
 
 	showOverlay := config.GC.PauseAnnotations
 	
@@ -95,7 +96,7 @@ func Run(initialScene Scene, config Config) {
 		ctx.Input = inputSys.Snapshot()
 
 		// F3 key toggles performance stats overlay panel
-		if ctx.Input.KeyPressed(glfw.KeyF3) {
+		if ctx.Input.KeyPressed(input.KeyF3) {
 			showOverlay = !showOverlay
 		}
 
@@ -107,7 +108,7 @@ func Run(initialScene Scene, config Config) {
 		}
 
 		// Advance timer
-		_, dt, _ := loop.Tick()
+		_, dt, _ := frames.Tick()
 		ctx.Perf.AddFrame(dt)
 
 		// Update active scene
@@ -126,7 +127,7 @@ func Run(initialScene Scene, config Config) {
 		currentScene.Render(ctx)
 
 		if showOverlay {
-			perf.RenderOverlay(ctx.Draw, ctx.Perf, stats, loop.TargetFPS, float32(config.Width), float32(config.Height))
+			perf.RenderOverlay(ctx.Draw, ctx.Perf, stats, frames.TargetFPS, float32(config.Width), float32(config.Height))
 		}
 
 		ctx.Draw.End(float32(glfw.GetTime()))
@@ -138,7 +139,7 @@ func Run(initialScene Scene, config Config) {
 		inputSys.PostUpdate()
 
 		// Hold the frame until TargetFPS allows the next one
-		loop.Wait()
+		frames.Wait()
 	}
 
 	// Unload all scenes on shutdown
